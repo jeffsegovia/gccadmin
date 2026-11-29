@@ -12,7 +12,7 @@ import {
   seesEveryone,
 } from '@/server/auth/access.server'
 import { rangeBounds } from '@/server/cell-reports/cell-reports.server'
-import { emailEnabled, site, trySendEmail } from '@/server/email/send.server'
+import { deliverEmail, emailEnabled, site } from '@/server/email/send.server'
 import { digestEmail, reportReminderEmail } from '@/lib/email/templates'
 import { DIGEST_WORDS } from '@/lib/digest/types'
 import type { DigestKind } from '@/lib/digest/types'
@@ -126,10 +126,11 @@ export const sendReportReminders = createServerFn({ method: 'POST' })
     const week = weekLabel(manilaDay(rangeBounds('this_week')![0]))
     const today = dateToDay(new Date())
     const sent: Array<string> = []
+    let error: string | null = null
     await Promise.all(
       due.map(async (r) => {
         const days = daysSince(r.last)
-        const ok = await trySendEmail({
+        const result = await deliverEmail({
           to: r.email,
           tag: 'report-reminder',
           idempotencyKey: `report-reminder-${r.id}-${today}`,
@@ -143,7 +144,8 @@ export const sendReportReminders = createServerFn({ method: 'POST' })
             },
           ),
         })
-        if (ok) sent.push(r.id)
+        if (result.ok) sent.push(r.id)
+        else error ??= result.error
       }),
     )
     if (sent.length)
@@ -162,6 +164,8 @@ export const sendReportReminders = createServerFn({ method: 'POST' })
       already: rows.length - due.length,
       noAccount: data.leaderIds.length - rows.length,
       failed: due.length - sent.length,
+      /** Why one failed (the first reason), for the admin's toast. */
+      error,
     }
   })
 
@@ -254,7 +258,7 @@ export const emailSummary = createServerFn({ method: 'POST' })
       throw new AccessError('No admin or pastor has an email to send to.')
     const results = await Promise.all(
       recipients.map((address) =>
-        trySendEmail({
+        deliverEmail({
           to: address,
           tag: kind,
           idempotencyKey: `${kind}-${key}-${address}`,
@@ -262,8 +266,13 @@ export const emailSummary = createServerFn({ method: 'POST' })
         }),
       ),
     )
-    const sent = recipients.filter((_, i) => results[i])
-    if (!sent.length) throw new AccessError('The report couldn’t be sent.')
+    const sent = recipients.filter((_, i) => results[i].ok)
+    if (!sent.length) {
+      const failed = results.find((r) => !r.ok)
+      throw new AccessError(
+        `The report couldn’t be sent. ${failed && !failed.ok ? failed.error : ''}`.trim(),
+      )
+    }
     await db.insert(emailLogs).values(
       sent.map((address) => ({
         kind,

@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -128,6 +129,8 @@ export const lessonSeries = pgTable('LessonSeries', {
   title: text('title').notNull(),
   description: text('description'),
   tags: text('tags').array(),
+  /** Offered in the disciple portal's report forms (migrations/0004). */
+  showInPortal: boolean('showInPortal').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
@@ -335,6 +338,15 @@ export const emailLogs = pgTable(
   },
   (t) => [index('EmailLog_kind_key_sentAt_idx').on(t.kind, t.key, t.sentAt)],
 )
+
+/** Church-wide settings an admin changes (migrations/0004), one row per
+ * key; see src/server/settings/settings.server.ts for the keys. */
+export const appSettings = pgTable('AppSetting', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedById: text('updatedById'),
+  updatedAt: timestamp('updatedAt', { precision: 3 }).notNull().defaultNow(),
+})
 
 export type Disciple = typeof disciples.$inferSelect
 export type Gender = (typeof gender.enumValues)[number]

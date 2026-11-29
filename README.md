@@ -56,6 +56,9 @@ from `migrations/*.sql` (additive only), applied once each by
 `pnpm db:migrate` and recorded in `_gcc_migrations`:
 
 - `0001`: `Disciple.contactNo`, the `DisciplePortalLink` table, two indexes.
+- `0004`: `LessonSeries.showInPortal` and the `AppSetting` table: which
+  lesson series the disciple portal offers and whether it allows a custom
+  lesson (Cell group lessons › ⋯ › Disciple portal lessons).
 
 ## Roles
 

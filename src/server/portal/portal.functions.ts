@@ -9,6 +9,7 @@ import {
   cellReports,
   disciplePortalLinks,
   disciples,
+  lessonSeries,
   lessons,
   newBelievers,
   soulWinningNewBelievers,
@@ -33,6 +34,7 @@ import {
   attendanceHistory,
   lessonsTaken,
 } from '@/server/disciples/disciple-detail.queries'
+import { getSetting } from '@/server/settings/settings.server'
 
 /* The disciple portal: no sign-in, the link's token is the key. It only
    ever shows the one disciple the token belongs to, and only while the
@@ -41,6 +43,18 @@ import {
 const tokenSchema = z.object({ token: z.string().min(16).max(64) })
 const leader = alias(disciples, 'leader')
 const handler = alias(disciples, 'handler')
+
+/** The lesson is in a series an admin offers in the portal; the form only
+ * lists those, so this stops a stale form or a hand-made request. */
+async function requirePortalLesson(lessonId: string) {
+  const [ok] = await db
+    .select({ id: lessons.id })
+    .from(lessons)
+    .innerJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
+    .where(and(eq(lessons.id, lessonId), eq(lessonSeries.showInPortal, true)))
+  if (!ok)
+    throw new Error('That lesson isn’t offered here anymore. Choose another.')
+}
 
 class PortalClosed extends Error {
   constructor() {
@@ -159,9 +173,10 @@ export const getPortalReportForm = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const row = await discipleFor(data.token)
     const d = row.disciple
-    const [people, allLessons] = await Promise.all([
+    const [people, allLessons, allowCustom] = await Promise.all([
       attendeeChoices({ handlerId: d.id }),
-      lessonChoices(),
+      lessonChoices({ portal: true }),
+      getSetting('portal.customLesson'),
     ])
     return {
       me: { id: d.id, name: d.name },
@@ -170,6 +185,7 @@ export const getPortalReportForm = createServerFn({ method: 'GET' })
         : null,
       people,
       lessons: allLessons,
+      allowCustom,
       suggested: await suggestedLesson({ assistantId: d.id }, allLessons),
       canReport: people.length > 1 && !!d.leaderId,
     }
@@ -187,6 +203,9 @@ export const createPortalReport = createServerFn({ method: 'POST' })
     )
     if (data.report.attendees.some((id) => !allowed.has(id)))
       throw new Error('You can only report the people you handle.')
+    if (data.report.lessonId) await requirePortalLesson(data.report.lessonId)
+    else if (!(await getSetting('portal.customLesson')))
+      throw new Error('Choose a lesson from a GCC lesson series.')
     const made = await insertReport(
       { ...data.report, assistantId: d.id, leaderId: d.leaderId },
       d.leaderId,
@@ -360,7 +379,7 @@ export const getPortalSessionForm = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const row = await discipleFor(data.token)
     const [allLessons, believers] = await Promise.all([
-      lessonChoices(),
+      lessonChoices({ portal: true }),
       db
         .select({ id: newBelievers.id, name: newBelievers.name })
         .from(newBelievers)
@@ -395,6 +414,7 @@ export const createPortalSession = createServerFn({ method: 'POST' })
     if (!d.leaderId)
       throw new Error('Ask your leader to add you to a network first.')
     const leaderId = d.leaderId
+    await requirePortalLesson(data.lessonId)
     if (data.kind === 'SOUL_WINNING' && data.newBelievers.length === 0)
       throw new Error('Add at least one new believer.')
     if (data.kind === 'CONSOLIDATION') {

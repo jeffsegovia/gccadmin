@@ -249,7 +249,9 @@ export async function attendeeChoices(opts: {
     .orderBy(asc(disciples.name))
 }
 
-export async function lessonChoices() {
+/** The lessons a report can pick. `portal`: only the series an admin
+ * offers in the disciple portal (Lessons › Disciple portal). */
+export async function lessonChoices(opts: { portal?: boolean } = {}) {
   return db
     .select({
       id: lessons.id,
@@ -263,6 +265,7 @@ export async function lessonChoices() {
     })
     .from(lessons)
     .innerJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
+    .where(opts.portal ? eq(lessonSeries.showInPortal, true) : undefined)
     .orderBy(
       asc(lessonSeries.title),
       asc(lessons.createdAt),

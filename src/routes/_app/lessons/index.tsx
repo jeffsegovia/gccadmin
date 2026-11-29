@@ -1,11 +1,25 @@
 import { useState } from 'react'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { BookOpen, ChevronRight, Plus } from 'lucide-react'
+import {
+  BookOpen,
+  ChevronRight,
+  Ellipsis,
+  Plus,
+  Smartphone,
+} from 'lucide-react'
 import { z } from 'zod'
 import { Empty, Page } from '@/components/shell/page'
 import { ListSearch } from '@/components/list-search'
 import { SeriesDialog } from '@/components/lessons/lesson-dialogs'
+import { PortalLessonsDialog } from '@/components/lessons/portal-lessons-dialog'
+import { Pill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Group } from '@/components/ui/list'
 import { plural } from '@/lib/labels'
 import { getSeriesList } from '@/server/lessons/lessons.functions'
@@ -23,15 +37,32 @@ function LessonsPage() {
   const { q } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const [adding, setAdding] = useState(false)
+  const [portal, setPortal] = useState(false)
   return (
     <Page
       title="Cell group lessons"
       description={plural(data.series.length, 'series', 'series')}
       action={
         data.canEdit && (
-          <Button size="lg" onClick={() => setAdding(true)}>
-            <Plus aria-hidden="true" /> New series
-          </Button>
+          <>
+            <Button size="lg" onClick={() => setAdding(true)}>
+              <Plus aria-hidden="true" /> New series
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="secondary" size="icon-lg" aria-label="More">
+                    <Ellipsis aria-hidden="true" />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onClick={() => setPortal(true)}>
+                  <Smartphone /> Disciple portal lessons
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
         )
       }
     >
@@ -60,8 +91,14 @@ function LessonsPage() {
                 <BookOpen aria-hidden="true" className="size-4" />
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-[15px] font-medium">
-                  {s.title}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-[15px] font-medium">
+                    {s.title}
+                  </span>
+                  {/* Only what's unusual: most series are in the portal. */}
+                  {data.canEdit && !s.showInPortal && (
+                    <Pill>Not in portal</Pill>
+                  )}
                 </span>
                 <span className="truncate text-xs text-muted-foreground">
                   {plural(s.lessons, 'lesson')}
@@ -76,6 +113,7 @@ function LessonsPage() {
           ))}
         </Group>
       )}
+      <PortalLessonsDialog open={portal} onClose={() => setPortal(false)} />
       <SeriesDialog
         value={adding ? { title: '' } : null}
         onClose={() => setAdding(false)}

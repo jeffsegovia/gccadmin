@@ -1,16 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import {
-  and,
-  count,
-  desc,
-  eq,
-  gte,
-  lt,
-  max,
-  or,
-  sql,
-  inArray,
-} from 'drizzle-orm'
+import { and, count, desc, eq, gte, lt, max, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/db'
 import {
@@ -20,6 +9,7 @@ import {
   cellReports,
   disciples,
   newBelievers,
+  newComers,
   soulWinningNewBelievers,
   soulWinningReports,
 } from '@/db/schema'
@@ -29,7 +19,8 @@ import {
   rangeBounds,
 } from '@/server/cell-reports/cell-reports.server'
 import { addDays, dayToDate, manilaDay } from '@/lib/dates'
-import { birthdayWeek, turningAge } from '@/lib/birthdays'
+import { awayFromSunday } from '@/server/disciples/disciples.queries'
+import { weekBirthdays } from '@/server/home/birthdays.server'
 
 const leader = alias(disciples, 'leader')
 
@@ -52,7 +43,6 @@ export const getHome = createServerFn({ method: 'GET' }).handler(async () => {
 
   const [
     [discipleTotal],
-    statusRows,
     [primaryTotal],
     reportedLeaders,
     [souls],
@@ -71,17 +61,6 @@ export const getHome = createServerFn({ method: 'GET' }).handler(async () => {
           networkOnly(disciples.leaderId),
         ),
       ),
-    db
-      .select({ status: disciples.churchStatus, n: count() })
-      .from(disciples)
-      .where(
-        and(
-          eq(disciples.isDeleted, false),
-          eq(disciples.isActive, true),
-          networkOnly(disciples.leaderId),
-        ),
-      )
-      .groupBy(disciples.churchStatus),
     db
       .select({ n: count() })
       .from(disciples)
@@ -177,40 +156,28 @@ export const getHome = createServerFn({ method: 'GET' }).handler(async () => {
     listReports({ range: 'this_week', mine: !everyone }, me),
   ])
 
-  // Birthdays this week (Monday to Sunday, Manila), birthdays first by day.
-  const bWeek = birthdayWeek(today)
-  const keys = bWeek.flatMap((d) => d.keys)
-  const born = await db
-    .select({
-      id: disciples.id,
-      name: disciples.name,
-      gender: disciples.gender,
-      birthdate: disciples.birthdate,
-      key: sql<string>`to_char(${disciples.birthdate}, 'MM-DD')`,
-    })
-    .from(disciples)
-    .where(
-      and(
-        eq(disciples.isDeleted, false),
-        eq(disciples.isActive, true),
-        networkOnly(disciples.leaderId),
-        inArray(sql<string>`to_char(${disciples.birthdate}, 'MM-DD')`, keys),
+  const birthdays = await weekBirthdays(today, { everyone, me })
+
+  // Who needs a call: guests who never became disciples, and disciples
+  // missing from each of the last four Sunday services.
+  const [[guests], [away]] = await Promise.all([
+    db
+      .select({ n: count() })
+      .from(newComers)
+      .where(sql`${newComers.discipleProfileId} is null`),
+    db
+      .select({ n: count() })
+      .from(disciples)
+      .where(
+        and(
+          eq(disciples.isDeleted, false),
+          eq(disciples.isActive, true),
+          eq(disciples.isPrimary, false),
+          networkOnly(disciples.leaderId),
+          awayFromSunday,
+        ),
       ),
-    )
-  const birthdays = born
-    .map((b) => {
-      const date = bWeek.find((d) => d.keys.includes(b.key))!.date
-      return {
-        id: b.id,
-        name: b.name,
-        gender: b.gender,
-        date,
-        turns: turningAge(b.birthdate, date),
-      }
-    })
-    .sort(
-      (a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name),
-    )
+  ])
 
   const reported = new Set(reportedLeaders.map((r) => r.id))
   const notReported = lastReports
@@ -228,7 +195,6 @@ export const getHome = createServerFn({ method: 'GET' }).handler(async () => {
   return {
     everyone,
     discipleTotal: discipleTotal.n,
-    churchStatus: Object.fromEntries(statusRows.map((r) => [r.status, r.n])),
     leadersReported: reported.size,
     leaderTotal: primaryTotal.n,
     newSouls: souls.n,
@@ -246,6 +212,55 @@ export const getHome = createServerFn({ method: 'GET' }).handler(async () => {
     thisWeek: thisWeek.rows.slice(0, 6),
     myReportedThisWeek: me ? reported.has(me) : false,
     birthdays,
+    guestsToFollowUp: guests.n,
+    awayFromSunday: away.n,
     today,
   }
 })
+
+/** The small counts at the end of More's rows, as in the redesign:
+ * soul-winning sessions this month (the leader's own network unless they
+ * see everyone), guests to follow up, and primary leaders. */
+export const getMoreCounts = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    const access = await requireAccess()
+    const everyone = seesEveryone(access)
+    const me = access.disciple?.id ?? null
+    const month = rangeBounds('this_month')!
+    const [[sessions], [guests], [leaders]] = await Promise.all([
+      db
+        .select({ n: count() })
+        .from(soulWinningReports)
+        .where(
+          and(
+            gte(soulWinningReports.date, month[0]),
+            lt(soulWinningReports.date, month[1]),
+            everyone
+              ? undefined
+              : me
+                ? eq(soulWinningReports.networkLeaderId, me)
+                : sql`false`,
+          ),
+        ),
+      db
+        .select({ n: count() })
+        .from(newComers)
+        .where(sql`${newComers.discipleProfileId} is null`),
+      db
+        .select({ n: count() })
+        .from(disciples)
+        .where(
+          and(
+            eq(disciples.isPrimary, true),
+            eq(disciples.isActive, true),
+            eq(disciples.isDeleted, false),
+          ),
+        ),
+    ])
+    return {
+      soulWinningThisMonth: sessions.n,
+      guestsToFollowUp: guests.n,
+      leaders: access.isAdmin ? leaders.n : null,
+    }
+  },
+)

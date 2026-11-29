@@ -24,19 +24,26 @@ export type Outgoing = {
   replyTo?: string
 }
 
-/** Sends one email and says whether it went out. Never throws: an email
- * that fails or isn't set up must not fail what triggered it. In `pnpm
- * dev` without a key, the email prints to the terminal instead. */
-export async function trySendEmail(m: Outgoing): Promise<boolean> {
+export type Delivery = { ok: true } | { ok: false; error: string }
+
+/** Sends one email and says whether it went out, and if not, why (Resend's
+ * own words, so an admin can see what to fix without the server logs).
+ * Never throws: an email that fails or isn't set up must not fail what
+ * triggered it. In `pnpm dev` without a key, the email prints to the
+ * terminal instead. */
+export async function deliverEmail(m: Outgoing): Promise<Delivery> {
   const key = env('RESEND_API_KEY')
   const from = env('RESEND_FROM_EMAIL')
-  if (!m.to) return false
+  if (!m.to) return { ok: false, error: 'No email address.' }
   if (!key || !from) {
     if (import.meta.env.DEV) {
       console.info(`\n[email to ${m.to}] ${m.email.subject}\n${m.email.text}\n`)
-      return true
+      return { ok: true }
     }
-    return false
+    return {
+      ok: false,
+      error: 'Email isn’t set up (RESEND_API_KEY and RESEND_FROM_EMAIL).',
+    }
   }
   // Staging: every email goes to one inbox instead.
   const redirect = env('EMAIL_REDIRECT_TO')
@@ -56,14 +63,22 @@ export async function trySendEmail(m: Outgoing): Promise<boolean> {
       m.idempotencyKey ? { idempotencyKey: m.idempotencyKey } : undefined,
     )
     if (error) {
-      console.error(`Email ${m.tag} to ${m.to} failed:`, error.message)
-      return false
+      console.error(`Email ${m.tag} to ${m.to} failed:`, error)
+      return { ok: false, error: `Resend: ${error.message} (${error.name})` }
     }
-    return true
+    return { ok: true }
   } catch (error) {
     console.error(`Email ${m.tag} to ${m.to} failed:`, error)
-    return false
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
   }
+}
+
+/** `deliverEmail` as a yes or no. */
+export async function trySendEmail(m: Outgoing): Promise<boolean> {
+  return (await deliverEmail(m)).ok
 }
 
 /** `trySendEmail` for when nobody is waiting on the answer. */

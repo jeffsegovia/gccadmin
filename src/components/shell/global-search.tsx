@@ -42,7 +42,7 @@ export function SearchButton({ compact }: { compact?: boolean }) {
           'flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground',
           compact
             ? 'size-10 justify-center'
-            : 'h-9 w-72 border border-input bg-card px-3 text-sm max-lg:w-48',
+            : 'h-9 w-72 rounded-lg border border-input bg-card px-3 text-sm max-lg:w-48',
         )}
       >
         <Search aria-hidden="true" className="size-4 shrink-0" />
@@ -51,7 +51,9 @@ export function SearchButton({ compact }: { compact?: boolean }) {
             <span className="min-w-0 flex-1 truncate text-left">
               Search people, lessons
             </span>
-            <kbd className="border px-1.5 font-mono text-[10px]">⌘K</kbd>
+            <kbd className="border px-1.5 font-mono text-[10px] rounded-lg">
+              ⌘K
+            </kbd>
           </>
         )}
       </button>
@@ -92,7 +94,7 @@ function SearchPanel({ onPick }: { onPick: () => void }) {
   }, [q])
 
   const row =
-    'flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 hover:bg-muted'
+    'flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-3 py-2 hover:bg-muted'
   const empty =
     results &&
     !results.people.length &&
@@ -112,7 +114,7 @@ function SearchPanel({ onPick }: { onPick: () => void }) {
           onChange={(e) => setQ(e.target.value)}
           placeholder="Name of a disciple, guest or lesson"
           aria-label="Search"
-          className="h-11 w-full border border-input bg-transparent pr-9 pl-9 text-base outline-none focus-visible:border-ring"
+          className="h-11 w-full border border-input bg-transparent pr-9 pl-9 text-base outline-none focus-visible:border-ring rounded-lg"
         />
         {loading && (
           <Spinner className="absolute top-1/2 right-3 -translate-y-1/2" />

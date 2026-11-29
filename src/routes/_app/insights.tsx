@@ -1,12 +1,35 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { StatStrip, RowChevron } from '@/components/ui/list'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import {
+  ArrowRight,
+  BookOpen,
+  ClipboardList,
+  HeartHandshake,
+  Users,
+} from 'lucide-react'
 import { z } from 'zod'
-import { Page, Section } from '@/components/shell/page'
-import { CountBars, TrendChart } from '@/components/insights/trend-chart'
+import { Page } from '@/components/shell/page'
+import { TrendChart } from '@/components/insights/trend-chart'
 import { Segmented } from '@/components/ui/segmented'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CELL_STATUS, CHURCH_STATUS, MEMBER_TYPE } from '@/lib/labels'
 import { shortDay } from '@/lib/dates'
-import { getInsights } from '@/server/insights/insights.functions'
+import {
+  getInsights,
+  getReportsFiled,
+} from '@/server/insights/insights.functions'
+import {
+  CardColumns,
+  CellGroupsBody,
+  InsightCard,
+  rangeText,
+} from '@/components/insights/reports-filed'
+import { KIND_COLOR, Pill } from '@/components/status-pill'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { RANGE_LABEL, REPORT_RANGES } from '@/lib/cell-reports/schema'
+import type { ReportRange } from '@/lib/cell-reports/schema'
 import { getSummaryStatus } from '@/server/email/emails.functions'
 import { SummaryEmail } from '@/components/insights/summary-email'
 import type { Kind } from '@/server/insights/insights.functions'
@@ -15,14 +38,17 @@ export const Route = createFileRoute('/_app/insights')({
   validateSearch: z.object({
     period: z.enum(['weeks', 'months']).optional(),
     mine: z.boolean().optional(),
+    /** Reports filed's date range (v2's Cell Groups card). */
+    filed: z.enum(REPORT_RANGES).optional(),
   }),
   loaderDeps: ({ search }) => search,
   loader: async ({ deps }) => {
-    const [insights, summary] = await Promise.all([
-      getInsights({ data: deps }),
+    const [insights, filed, summary] = await Promise.all([
+      getInsights({ data: { period: deps.period, mine: deps.mine } }),
+      getReportsFiled({ data: { range: deps.filed, mine: deps.mine } }),
       getSummaryStatus(),
     ])
-    return { ...insights, summary }
+    return { ...insights, filed, summary }
   },
   // Rendered in the browser: the page shell shows at once with a
   // skeleton, and the summary (cached two minutes on the server and the
@@ -36,25 +62,18 @@ export const Route = createFileRoute('/_app/insights')({
 })
 
 const KIND_LABEL: Record<Kind, string> = {
-  open: 'Open cell',
+  open: 'Open Cell',
   discipleship: 'Discipleship',
   soulWinning: 'Soul winning',
   consolidation: 'Consolidation',
 }
-const KIND_COLOR: Record<Kind, string> = {
-  open: 'var(--series-1)',
-  discipleship: 'var(--series-2)',
-  soulWinning: 'var(--series-3)',
-  consolidation: 'var(--series-4)',
+// The same color per kind as the badges (KIND_COLOR): discipleship green.
+const KIND_COLORS: Record<Kind, string> = {
+  discipleship: KIND_COLOR.DISCIPLESHIP,
+  open: KIND_COLOR.OPEN,
+  soulWinning: KIND_COLOR.SOUL_WINNING,
+  consolidation: KIND_COLOR.CONSOLIDATION,
 }
-const RANGES = [
-  ['this_week', 'This week'],
-  ['last_week', 'Last week'],
-  ['this_month', 'This month'],
-  ['last_month', 'Last month'],
-] as const
-const KINDS = Object.keys(KIND_LABEL) as Array<Kind>
-
 function monthName(day: string) {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
@@ -73,271 +92,385 @@ function InsightsPage() {
   )
   const d = data.disciples
 
+  const filedRange = search.filed ?? 'this_week'
+  // One toggle in the URL for both charts, shown on each.
+  const periodToggle = (
+    <Segmented
+      label="Trend by"
+      size="sm"
+      className="w-40"
+      value={data.period}
+      onChange={(period) =>
+        set({ period: period === 'weeks' ? undefined : period })
+      }
+      options={[
+        { value: 'weeks', label: 'Weekly' },
+        { value: 'months', label: 'Monthly' },
+      ]}
+    />
+  )
+
   return (
     <Page
       wide
       title="Insights"
-      description={data.everyone ? 'The whole church' : 'Your network'}
-      action={
-        data.canChooseScope && (
-          <Segmented
-            label="Whose"
-            className="w-56"
-            value={search.mine ? 'mine' : 'all'}
-            onChange={(v) => set({ mine: v === 'mine' ? true : undefined })}
-            options={[
-              { value: 'all', label: 'Whole church' },
-              { value: 'mine', label: 'My network' },
-            ]}
-          />
-        )
+      description={
+        data.everyone
+          ? 'Quick insights on cell groups and members.'
+          : 'Quick insights on your network’s cell groups and members.'
       }
     >
-      <Section title="Reports filed">
-        <div className="border bg-card dark:border-transparent">
-          <table className="w-full table-fixed border-collapse text-[13px] sm:text-sm">
-            <thead>
-              <tr className="text-left text-xs text-muted-foreground">
-                <th
-                  scope="col"
-                  className="w-[36%] px-3 py-2.5 font-medium sm:px-4"
-                >
-                  Report
-                </th>
-                {RANGES.map(([k, l]) => (
-                  <th
-                    key={k}
-                    scope="col"
-                    className="px-1.5 py-2.5 text-right font-medium sm:px-3"
-                  >
-                    {l}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {KINDS.map((kind) => (
-                <tr key={kind} className="border-t">
-                  <th scope="row" className="px-4 py-2.5 text-left font-medium">
-                    <span className="flex items-start gap-2 sm:items-center">
-                      <span
-                        aria-hidden="true"
-                        className="h-0.5 w-3 shrink-0"
-                        style={{ background: KIND_COLOR[kind] }}
-                      />
-                      <span className="min-w-0 leading-tight">
-                        {KIND_LABEL[kind]}
-                      </span>
-                    </span>
-                  </th>
-                  {RANGES.map(([k]) => (
-                    <td
-                      key={k}
-                      className="numeric px-1.5 py-2.5 text-right sm:px-3"
-                    >
-                      {data.tallies[k][kind]}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-              <tr className="border-t text-muted-foreground">
-                <th scope="row" className="px-4 py-2.5 text-left font-medium">
-                  All reports
-                </th>
-                {RANGES.map(([k]) => (
-                  <td
-                    key={k}
-                    className="numeric px-1.5 py-2.5 text-right font-medium text-foreground sm:px-3"
-                  >
-                    {KINDS.reduce((a, kind) => a + data.tallies[k][kind], 0)}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        {data.summary && <SummaryEmail status={data.summary} />}
-      </Section>
+      {data.canChooseScope && (
+        <Segmented
+          label="Whose"
+          className="md:w-72"
+          value={search.mine ? 'mine' : 'all'}
+          onChange={(v) => set({ mine: v === 'mine' ? true : undefined })}
+          options={[
+            { value: 'all', label: 'Whole church' },
+            { value: 'mine', label: 'My network' },
+          ]}
+        />
+      )}
 
-      <Section
-        title={
-          data.period === 'weeks'
-            ? 'Trend · last 12 weeks'
-            : 'Trend · last 6 months'
-        }
+      {/* The headline numbers first (as Osamu's summaries); each card
+          below has the detail. */}
+      <StatStrip
+        items={[
+          {
+            icon: ClipboardList,
+            label: `Cell groups · ${RANGE_LABEL[filedRange].toLowerCase()}`,
+            value: data.filed.cellGroups.total,
+          },
+          {
+            icon: BookOpen,
+            label: `Soul winning · ${data.yearToDate.year}`,
+            value: data.yearToDate.soulWinning,
+          },
+          {
+            icon: Users,
+            label: `New believers · ${data.yearToDate.year}`,
+            value: data.yearToDate.believers,
+            tone: 'covered',
+          },
+        ]}
+      />
+
+      <InsightCard
+        title="Cell groups"
+        description={rangeText(data.filed.days)}
         action={
-          <Segmented
-            label="Trend by"
+          <NativeSelect
             size="sm"
-            className="w-40"
-            value={data.period}
-            onChange={(period) =>
-              set({ period: period === 'weeks' ? undefined : period })
+            value={filedRange}
+            onChange={(e) =>
+              set({
+                filed:
+                  e.target.value === 'this_week'
+                    ? undefined
+                    : (e.target.value as ReportRange),
+              })
             }
-            options={[
-              { value: 'weeks', label: 'Weekly' },
-              { value: 'months', label: 'Monthly' },
-            ]}
-          />
+            aria-label="Date range"
+          >
+            {REPORT_RANGES.filter((r) => r !== 'all').map((r) => (
+              <NativeSelectOption key={r} value={r}>
+                {RANGE_LABEL[r]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        }
+        footer={data.summary && <SummaryEmail status={data.summary} />}
+      >
+        <CellGroupsBody data={data.filed} />
+      </InsightCard>
+
+      <TrendCard
+        title="Cell groups over time"
+        description={
+          data.period === 'weeks'
+            ? 'Discipleship and Open Cell reports, last 12 weeks'
+            : 'Discipleship and Open Cell reports, last 6 months'
+        }
+        kinds={['discipleship', 'open']}
+        data={data}
+        labels={labels}
+        action={periodToggle}
+      />
+
+      {/* The Soul winning module's numbers, small: year to date. */}
+      <InsightCard
+        title="Soul winning"
+        description={`From the Soul winning module · year to date (${data.yearToDate.year})`}
+        action={
+          <Link
+            to="/soul-winning"
+            className="flex items-center gap-1 text-[13px] font-medium text-primary hover:underline"
+          >
+            See sessions <ArrowRight aria-hidden="true" className="size-3.5" />
+          </Link>
         }
       >
-        <div className="flex min-w-0 flex-col gap-3 border bg-card p-4 dark:border-transparent">
-          <TrendChart
-            ariaLabel={`Reports filed per ${data.period === 'weeks' ? 'week' : 'month'}, by kind`}
-            labels={labels}
-            series={KINDS.map((kind) => ({
-              key: kind,
-              label: KIND_LABEL[kind],
-              color: KIND_COLOR[kind],
-              values: data.trend.map((p) => p[kind]),
-            }))}
-          />
-          <details className="text-sm">
-            <summary className="cursor-pointer text-[13px] font-medium text-primary">
-              Show as a table
-            </summary>
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full min-w-[30rem] border-collapse text-[13px]">
-                <thead>
-                  <tr className="text-left text-xs text-muted-foreground">
-                    <th scope="col" className="py-1.5 pr-3 font-medium">
-                      {data.period === 'weeks' ? 'Week of' : 'Month'}
-                    </th>
-                    {KINDS.map((k) => (
-                      <th
-                        key={k}
-                        scope="col"
-                        className="px-2 py-1.5 text-right font-medium"
-                      >
-                        {KIND_LABEL[k]}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.trend.map((p, i) => (
-                    <tr key={p.start} className="border-t">
-                      <th
-                        scope="row"
-                        className="py-1.5 pr-3 text-left font-normal"
-                      >
-                        {labels[i]}
-                      </th>
-                      {KINDS.map((k) => (
-                        <td key={k} className="numeric px-2 py-1.5 text-right">
-                          {p[k]}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        </div>
-      </Section>
-
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        <Section title={`Soul winning · ${data.yearToDate.year} so far`}>
-          <div className="grid grid-cols-3 border bg-card dark:border-transparent [&>*+*]:border-l">
-            {(
-              [
-                ['Sessions', data.yearToDate.soulWinning],
-                ['Consolidation', data.yearToDate.consolidation],
-                ['New believers', data.yearToDate.believers],
-              ] as const
-            ).map(([label, n]) => (
-              <div
-                key={label}
-                className="flex min-w-0 flex-col gap-0.5 px-3 py-3 sm:px-4"
-              >
-                <span className="truncate text-xs text-muted-foreground">
-                  {label}
-                </span>
-                <span className="numeric text-2xl font-semibold">{n}</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-        <Section title="Cell groups this week">
-          <div className="flex min-w-0 flex-col border bg-card dark:border-transparent">
-            <div className="grid grid-cols-2 border-b [&>*+*]:border-l">
-              <div className="flex min-w-0 flex-col gap-0.5 px-3 py-3 sm:px-4">
-                <span className="truncate text-xs text-muted-foreground">
-                  Reported
-                </span>
-                <span className="numeric text-2xl font-semibold">
-                  {data.cellGroupsThisWeek.total}
-                </span>
-              </div>
-              <div className="flex min-w-0 flex-col gap-0.5 px-3 py-3 sm:px-4">
-                <span className="truncate text-xs text-muted-foreground">
-                  With an assistant
-                </span>
-                <span className="numeric text-2xl font-semibold">
-                  {data.cellGroupsThisWeek.withAssistant}
-                </span>
-              </div>
-            </div>
-            <h3 className="px-3 pt-3 text-[13px] font-medium text-muted-foreground sm:px-4">
-              Disciples leading cell groups
-            </h3>
-            {data.cellGroupsThisWeek.assistants.length === 0 ? (
-              <p className="px-3 pt-1 pb-3 text-sm text-muted-foreground sm:px-4">
-                None this week yet.
-              </p>
-            ) : (
-              <ul className="flex flex-col px-3 pb-2 sm:px-4 [&>*+*]:border-t">
-                {data.cellGroupsThisWeek.assistants.map((a) => (
-                  <li
-                    key={a.id}
-                    className="flex min-w-0 items-center gap-3 py-2 text-sm"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                    <span className="numeric shrink-0 text-muted-foreground">
-                      {a.n} {a.n === 1 ? 'group' : 'groups'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </Section>
-      </div>
-
-      <Section title={`Disciples · ${d.total}`}>
-        <div className="grid min-w-0 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-3 [&>*+*]:border-l">
           {(
             [
-              ['By group', d.memberType, MEMBER_TYPE],
-              ['By church status', d.churchStatus, CHURCH_STATUS],
-              ['By cell status', d.cellStatus, CELL_STATUS],
+              [
+                'Soul winning',
+                data.yearToDate.soulWinning,
+                'sessions',
+                BookOpen,
+                KIND_COLORS.soulWinning,
+              ],
+              [
+                'Consolidation',
+                data.yearToDate.consolidation,
+                'sessions',
+                HeartHandshake,
+                KIND_COLORS.consolidation,
+              ],
+              [
+                'New believers',
+                data.yearToDate.believers,
+                'recorded',
+                Users,
+                'var(--chart-1)',
+              ],
             ] as const
-          ).map(([title, rows, words]) => (
+          ).map(([label, n, hint, Icon, color]) => (
             <div
-              key={title}
-              className="flex min-w-0 flex-col gap-3 border bg-card p-4 dark:border-transparent"
+              key={label}
+              className="flex min-w-0 flex-col gap-0.5 px-3 py-3 md:px-4"
             >
-              <h3 className="text-[13px] font-medium text-muted-foreground">
-                {title}
-              </h3>
-              <CountBars
-                total={d.total}
-                rows={(Object.keys(words) as Array<keyof typeof words>).map(
-                  (key) => ({
-                    label: (words as Record<string, string>)[key],
-                    n:
-                      (rows as ReadonlyArray<{ key: string; n: number }>).find(
-                        (r) => r.key === key,
-                      )?.n ?? 0,
-                  }),
-                )}
-              />
+              <span className="flex min-w-0 items-center justify-between gap-1.5">
+                <span className="truncate text-xs text-muted-foreground md:text-[13px]">
+                  {label}
+                </span>
+                <Icon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                  style={{ color }}
+                />
+              </span>
+              <span className="numeric text-xl font-semibold tracking-tight md:text-[28px]">
+                {n}
+              </span>
+              <span className="text-xs leading-tight text-muted-foreground">
+                {hint}
+              </span>
             </div>
           ))}
         </div>
-      </Section>
+      </InsightCard>
+
+      <TrendCard
+        title="Soul winning over time"
+        description={
+          data.period === 'weeks'
+            ? 'Soul winning and consolidation sessions, last 12 weeks'
+            : 'Soul winning and consolidation sessions, last 6 months'
+        }
+        kinds={['soulWinning', 'consolidation']}
+        data={data}
+        labels={labels}
+        action={periodToggle}
+      />
+
+      <InsightCard
+        title="Disciples leading cell groups"
+        description="This week"
+      >
+        {data.cellGroupsThisWeek.assistants.length === 0 ? (
+          <p className="p-4 text-sm text-muted-foreground">
+            No disciple has led a cell group this week yet.
+          </p>
+        ) : (
+          <ul className="flex min-w-0 flex-col py-1 [&>*+*]:border-t">
+            {data.cellGroupsThisWeek.assistants.map((a) => (
+              <li key={a.id}>
+                <Link
+                  to="/reports"
+                  search={{ assistant: a.id, range: 'this_week' }}
+                  className="flex min-h-14 min-w-0 items-center gap-3 px-4 py-2 hover:bg-muted/50"
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm font-medium">
+                      {a.name}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      Assistant Leader
+                    </span>
+                  </span>
+                  <Pill>
+                    {a.n} {a.n === 1 ? 'cell group' : 'cell groups'}
+                  </Pill>
+                  <RowChevron />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </InsightCard>
+
+      <InsightCard
+        title="Church attendance by member type"
+        description="As of today"
+      >
+        <ChurchAttendanceByType rows={d.attendanceByType} />
+      </InsightCard>
+
+      <InsightCard title="Members" description="As of today">
+        <CardColumns>
+          {(
+            [
+              ['By member type', 'memberType', d.memberType, MEMBER_TYPE],
+              ['By cell status', 'cellStatus', d.cellStatus, CELL_STATUS],
+              [
+                'By church status',
+                'churchStatus',
+                d.churchStatus,
+                CHURCH_STATUS,
+              ],
+            ] as const
+          ).map(([title, key, rows, words]) => (
+            <div key={title} className="flex min-w-0 flex-col gap-3 p-4">
+              <h3 className="text-[13px] font-medium">{title}</h3>
+              <ul className="flex flex-col gap-1">
+                {Object.entries(words).map(([value, word]) => {
+                  const n =
+                    (rows as ReadonlyArray<{ key: string; n: number }>).find(
+                      (r) => r.key === value,
+                    )?.n ?? 0
+                  const share = d.total ? Math.round((n / d.total) * 100) : 0
+                  return (
+                    <li key={value}>
+                      <Link
+                        to="/disciples"
+                        search={{ [key]: [value] }}
+                        className="-mx-2 flex min-w-0 flex-col gap-1.5 rounded-md px-2 py-1.5 hover:bg-muted/50"
+                      >
+                        <span className="flex min-w-0 items-baseline justify-between gap-2 text-[13px]">
+                          <span className="truncate">{word}</span>
+                          <span className="numeric shrink-0 text-xs text-muted-foreground">
+                            {n}/{d.total} ({share}%)
+                          </span>
+                        </span>
+                        <span className="h-1.5 overflow-hidden rounded-full bg-chart-1/20">
+                          <span
+                            className="block h-full rounded-full bg-chart-1"
+                            style={{ width: `${share}%` }}
+                          />
+                        </span>
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
+        </CardColumns>
+      </InsightCard>
     </Page>
+  )
+}
+
+/** Reports filed per week or month, for the kinds that belong together
+ * (cell groups; soul winning and consolidation), with a table behind it. */
+function TrendCard({
+  title,
+  description,
+  kinds,
+  data,
+  labels,
+  action,
+}: {
+  title: string
+  description: string
+  kinds: Array<Kind>
+  data: Awaited<ReturnType<typeof getInsights>>
+  labels: Array<string>
+  action: ReactNode
+}) {
+  // v2's Show: both kinds together, or just one of them.
+  const [show, setShow] = useState<'both' | Kind>('both')
+  const shown = show === 'both' ? kinds : [show]
+  return (
+    <InsightCard
+      title={title}
+      description={description}
+      action={
+        <div className="flex items-center gap-2">
+          <NativeSelect
+            size="sm"
+            value={show}
+            onChange={(e) => setShow(e.target.value as 'both' | Kind)}
+            aria-label={`Show in ${title}`}
+          >
+            <NativeSelectOption value="both">All</NativeSelectOption>
+            {kinds.map((k) => (
+              <NativeSelectOption key={k} value={k}>
+                {KIND_LABEL[k]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          {action}
+        </div>
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-3 p-4">
+        <TrendChart
+          ariaLabel={`${title}: reports filed per ${data.period === 'weeks' ? 'week' : 'month'}, by kind`}
+          labels={labels}
+          series={shown.map((kind) => ({
+            key: kind,
+            label: KIND_LABEL[kind],
+            color: KIND_COLORS[kind],
+            values: data.trend.map((p) => p[kind]),
+          }))}
+        />
+        <details className="text-sm">
+          <summary className="cursor-pointer text-[13px] font-medium text-primary">
+            Show as a table
+          </summary>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full min-w-[20rem] border-collapse text-[13px] [&_th]:whitespace-nowrap">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground">
+                  <th scope="col" className="py-1.5 pr-3 font-medium">
+                    {data.period === 'weeks' ? 'Week of' : 'Month'}
+                  </th>
+                  {shown.map((k) => (
+                    <th
+                      key={k}
+                      scope="col"
+                      className="px-2 py-1.5 text-right font-medium"
+                    >
+                      {KIND_LABEL[k]}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.trend.map((p, i) => (
+                  <tr key={p.start} className="border-t">
+                    <th
+                      scope="row"
+                      className="py-1.5 pr-3 text-left font-normal"
+                    >
+                      {labels[i]}
+                    </th>
+                    {shown.map((k) => (
+                      <td key={k} className="numeric px-2 py-1.5 text-right">
+                        {p[k]}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </InsightCard>
   )
 }
 
@@ -362,5 +495,98 @@ function InsightsSkeleton() {
         </div>
       </div>
     </Page>
+  )
+}
+
+const ATTENDED = [
+  // One gold ramp that deepens as someone settles in: faint (not yet
+  // attended), half (attended), full (regular). Not the report-kind
+  // colors above: these mean something else.
+  [
+    'nacs',
+    'Not yet attended (NACS)',
+    'color-mix(in oklab, var(--foreground) 24%, transparent)',
+    1,
+  ],
+  [
+    'acs',
+    'Attended (ACS)',
+    'color-mix(in oklab, var(--primary) 50%, transparent)',
+    1,
+  ],
+  ['regular', 'Regular', 'var(--primary)', 1],
+] as const
+
+/** v2's Church Attendance By Member Type, as one stacked bar per member
+ * type (NACS, ACS and Regular) so the types compare at a glance, each with
+ * its total and the three counts labeled. */
+function ChurchAttendanceByType({
+  rows,
+}: {
+  rows: ReadonlyArray<{
+    type: keyof typeof MEMBER_TYPE
+    nacs: number
+    acs: number
+    regular: number
+  }>
+}) {
+  const shown = rows.filter((r) => r.nacs + r.acs + r.regular > 0)
+  return (
+    <div className="flex min-w-0 flex-col gap-4 p-4">
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No disciples yet.</p>
+      ) : (
+        <ul className="grid gap-x-10 gap-y-4 md:grid-cols-2">
+          {shown.map((row) => {
+            const total = row.nacs + row.acs + row.regular
+            return (
+              <li key={row.type} className="flex min-w-0 flex-col gap-1.5">
+                <span className="flex min-w-0 items-baseline justify-between gap-3 text-[13px]">
+                  <span className="truncate font-medium">
+                    {MEMBER_TYPE[row.type]}
+                  </span>
+                  <span className="numeric shrink-0 text-xs text-muted-foreground">
+                    {total} in all
+                  </span>
+                </span>
+                <span
+                  role="img"
+                  aria-label={`${MEMBER_TYPE[row.type]}: ${row.nacs} not yet attended, ${row.acs} attended, ${row.regular} regular`}
+                  className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
+                >
+                  {ATTENDED.map(([k, , color]) =>
+                    row[k] ? (
+                      <span
+                        key={k}
+                        style={{ flexGrow: row[k], background: color }}
+                      />
+                    ) : null,
+                  )}
+                </span>
+                <span className="numeric flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                  {ATTENDED.map(([k, label]) => (
+                    <span key={k}>
+                      {label.replace(/ \(.*\)/, '')} {row[k]}
+                    </span>
+                  ))}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        {ATTENDED.map(([k, label, color]) => (
+          <span key={k} className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="size-2.5 rounded-sm"
+              style={{ background: color }}
+            />
+            {label}
+          </span>
+        ))}
+      </div>
+    </div>
   )
 }

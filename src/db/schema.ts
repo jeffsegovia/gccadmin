@@ -312,6 +312,11 @@ export const disciplePortalLinks = pgTable(
     createdById: text('createdById'),
     isEnabled: boolean('isEnabled').notNull().default(true),
     lastOpenedAt: timestamp('lastOpenedAt', { precision: 3 }),
+    /** The lesson series this portal can report (migrations/0004); null
+     * is every series, including ones added later. */
+    lessonSeriesIds: text('lessonSeriesIds').array(),
+    /** May report a custom lesson (own title and scripture). */
+    allowCustomLesson: boolean('allowCustomLesson').notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -6,7 +6,6 @@ import { z } from 'zod'
 import { Empty, Page } from '@/components/shell/page'
 import { ListSearch } from '@/components/list-search'
 import { Pill } from '@/components/status-pill'
-import { UserAvatar } from '@/components/shell/user-menu'
 import { ChipChoice } from '@/components/form-field'
 import { PendingButton } from '@/components/pending-button'
 import {
@@ -18,10 +17,10 @@ import {
   ResponsiveDialogTitle,
 } from '@/components/responsive-dialog'
 import { Button } from '@/components/ui/button'
-import { Group } from '@/components/ui/list'
+import { Group, RowChevron } from '@/components/ui/list'
 import { Switch } from '@/components/ui/switch'
 import { messageOf } from '@/lib/errors'
-import { shortDate } from '@/lib/dates'
+import { timeAgo } from '@/lib/dates'
 import { getAccounts, setAccountRole } from '@/server/admin/admin.functions'
 import type { AccountRow } from '@/server/admin/admin.functions'
 
@@ -57,14 +56,13 @@ function UsersPage() {
         <Empty icon={UserCog} title="No accounts found." />
       ) : (
         <Group>
-          {accounts.map((a) => (
+          {[...waiting, ...accounts.filter((a) => a.role)].map((a) => (
             <button
               key={a.id}
               type="button"
               onClick={() => setEditing(a)}
               className="flex min-h-15 w-full min-w-0 items-center gap-3 px-3.5 py-2 text-left hover:bg-muted/50"
             >
-              <UserAvatar user={a} className="size-9" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-[15px] font-medium">
                   {a.name}
@@ -72,18 +70,32 @@ function UsersPage() {
                 <span className="truncate text-xs text-muted-foreground">
                   {a.email}
                   {a.disciple ? ` · ${a.disciple.name}` : ''}
-                  {a.lastSignInAt
-                    ? ` · last in ${shortDate(a.lastSignInAt)}`
-                    : ''}
+                </span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                  <span
+                    className={a.disciple ? 'text-covered' : 'text-caution'}
+                  >
+                    {a.disciple ? 'Account Linked' : 'Unregistered'}
+                  </span>
+                  <span
+                    className={
+                      a.emailVerified ? 'text-covered' : 'text-caution'
+                    }
+                  >
+                    {a.emailVerified ? 'Verified' : 'Unverified'}
+                  </span>
+                  <span>
+                    Last active {a.lastActiveAt ? timeAgo(a.lastActiveAt) : '—'}
+                  </span>
                 </span>
               </span>
-              {a.pastor && <Pill tone="men">Pastor</Pill>}
+              {a.pastor && <Pill>Pastor</Pill>}
               <Pill
                 tone={
                   a.role === 'admin'
                     ? 'primary'
                     : a.role === 'leader'
-                      ? 'covered'
+                      ? 'neutral'
                       : 'caution'
                 }
               >
@@ -91,8 +103,9 @@ function UsersPage() {
                   ? 'Admin'
                   : a.role === 'leader'
                     ? 'Leader'
-                    : 'No access'}
+                    : 'Unassigned'}
               </Pill>
+              <RowChevron />
             </button>
           ))}
         </Group>

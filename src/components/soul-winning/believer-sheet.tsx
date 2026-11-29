@@ -1,6 +1,9 @@
+import { CheckMark } from '@/components/check-mark'
+import { DateTile } from '@/components/date-tile'
+import { RowChevron, rowClass } from '@/components/ui/list'
 import { useEffect, useState } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
-import { Check, Pencil, Trash2, UserPlus } from 'lucide-react'
+import { Pencil, Trash2, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import {
@@ -13,12 +16,13 @@ import {
 } from '@/components/responsive-dialog'
 import { ChipChoice, FormField } from '@/components/form-field'
 import { PendingButton } from '@/components/pending-button'
+import { PersonCombobox } from '@/components/person-combobox'
 import { SubmitButton } from '@/components/submit-button'
-import { Pill } from '@/components/status-pill'
+import { KindPill } from '@/components/status-pill'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { GENDER, MEMBER_TYPE, SOUL_WINNING_TYPE, options } from '@/lib/labels'
+import { GENDER, MEMBER_TYPE, options } from '@/lib/labels'
 import { shortDate } from '@/lib/dates'
 import { messageOf } from '@/lib/errors'
 import { newBelieverSchema } from '@/lib/soul-winning/schema'
@@ -150,7 +154,7 @@ export function BelieverSheet({
                 </span>
               </div>
               {b.lessons.length === 0 ? (
-                <p className="border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                <p className="border border-dashed px-3 py-4 text-sm text-muted-foreground rounded-xl">
                   No Soul-Winning or Consolidation lesson series in Lessons yet.
                 </p>
               ) : (
@@ -159,25 +163,13 @@ export function BelieverSheet({
                     <span className="text-xs text-muted-foreground">
                       {g.title}
                     </span>
-                    <ul className="flex flex-col border [&>*+*]:border-t">
+                    <ul className="flex flex-col overflow-hidden rounded-xl bg-muted/40 [&>*+*]:border-t">
                       {g.lessons.map((l) => (
                         <li
                           key={l.id}
-                          className="flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 text-sm"
+                          className="flex min-h-11 min-w-0 items-center gap-3 px-3.5 py-2 text-sm"
                         >
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              'grid size-4 shrink-0 place-items-center border-[1.5px]',
-                              l.takenOn
-                                ? 'border-covered bg-covered text-background'
-                                : 'border-foreground/25',
-                            )}
-                          >
-                            {l.takenOn && (
-                              <Check className="size-3" strokeWidth={3.5} />
-                            )}
-                          </span>
+                          <CheckMark on={!!l.takenOn} />
                           <span className="min-w-0 flex-1 break-words">
                             {l.title}
                           </span>
@@ -202,15 +194,13 @@ export function BelieverSheet({
             {b.sessions.length > 0 && (
               <section aria-label="Sessions" className="flex flex-col gap-1.5">
                 <h3 className="text-[13px] font-medium">Sessions</h3>
-                <ul className="flex flex-col border [&>*+*]:border-t">
+                <ul className="flex flex-col overflow-hidden rounded-xl bg-muted/40 [&>*+*]:border-t">
                   {b.sessions.map((s) => (
                     <li
                       key={s.id}
-                      className="flex min-w-0 items-center gap-3 px-3 py-2 text-sm"
+                      className="flex min-h-13 min-w-0 items-center gap-3 px-3.5 py-2 text-sm"
                     >
-                      <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground uppercase">
-                        {shortDate(s.date)}
-                      </span>
+                      <DateTile date={s.date} instant />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate">{s.venue}</span>
                         {s.lessonTitle && (
@@ -219,11 +209,7 @@ export function BelieverSheet({
                           </span>
                         )}
                       </span>
-                      <Pill
-                        tone={s.type === 'SOUL_WINNING' ? 'covered' : 'men'}
-                      >
-                        {SOUL_WINNING_TYPE[s.type]}
-                      </Pill>
+                      <KindPill kind={s.type} />
                     </li>
                   ))}
                 </ul>
@@ -231,7 +217,7 @@ export function BelieverSheet({
             )}
 
             {(b.contactNo || b.email || b.address) && (
-              <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-y-2 text-sm">
+              <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-0 overflow-hidden rounded-xl bg-muted/40 px-3.5 text-sm [&>dd]:py-2.5 [&>dt]:py-2.5">
                 {b.contactNo && (
                   <>
                     <dt className="text-muted-foreground">Phone</dt>
@@ -270,29 +256,37 @@ export function BelieverSheet({
                 <UserPlus aria-hidden="true" /> Make a disciple
               </Link>
             ) : (
-              <p className="border border-caution/30 bg-caution/10 px-3 py-2 text-[13px]">
+              <p className="border border-caution/30 bg-caution/10 px-3 py-2 text-[13px] rounded-lg">
                 {b.name.split(' ')[0]} can become a disciple once every
                 soul-winning and consolidation lesson is taken:{' '}
                 {b.lessons.length - done} to go.
               </p>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="secondary"
-                size="lg"
+            {/* The rest as rows (as in Osamu), not a pair of buttons. */}
+            <div className="flex flex-col overflow-hidden rounded-xl bg-muted/40 [&>*+*]:border-t">
+              <button
+                type="button"
+                className={rowClass}
                 onClick={() => setMode('edit')}
               >
-                <Pencil aria-hidden="true" /> Edit
-              </Button>
-              <Button
-                variant="secondary"
-                size="lg"
-                className="text-destructive"
+                <Pencil
+                  aria-hidden="true"
+                  className="size-4 text-muted-foreground"
+                />
+                <span className="flex-1 text-sm font-medium">Edit details</span>
+                <RowChevron />
+              </button>
+              <button
+                type="button"
+                className={rowClass}
                 onClick={() => setMode('delete')}
               >
-                <Trash2 aria-hidden="true" /> Delete
-              </Button>
+                <Trash2 aria-hidden="true" className="size-4 text-short" />
+                <span className="flex-1 text-sm font-medium text-short">
+                  Delete
+                </span>
+              </button>
             </div>
           </div>
         )}
@@ -320,6 +314,7 @@ function EditBeliever({
     email: b.email ?? '',
     address: b.address ?? '',
   })
+  const [handledById, setHandledById] = useState(b.handledById ?? '')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   return (
@@ -336,7 +331,13 @@ function EditBeliever({
         setError(null)
         setPending(true)
         try {
-          await updateNewBeliever({ data: { ...parsed.data, id: b.id } })
+          await updateNewBeliever({
+            data: {
+              ...parsed.data,
+              id: b.id,
+              handledById: handledById || null,
+            },
+          })
           toast.success('Saved')
           await onSaved()
         } catch (err) {
@@ -360,11 +361,25 @@ function EditBeliever({
         options={options(GENDER)}
       />
       <ChipChoice
-        label="Group"
+        label="Member Type"
         value={v.memberType}
         onChange={(memberType) => setV({ ...v, memberType })}
         options={GROUPS}
       />
+      <FormField label="Who handles this new believer?" optional>
+        <PersonCombobox
+          aria-label="Handled By"
+          people={b.handlers}
+          value={handledById}
+          onChange={setHandledById}
+          noneLabel="Their network leader"
+          placeholder={
+            b.handlers.length === 0
+              ? 'No qualified option'
+              : 'Select Handled By'
+          }
+        />
+      </FormField>
       <FormField label="Phone" htmlFor="nb-phone" optional>
         <Input
           id="nb-phone"

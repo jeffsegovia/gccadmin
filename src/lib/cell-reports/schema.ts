@@ -29,9 +29,20 @@ export const cellReportSchema = z
     work: z.array(z.string().trim().min(1).max(200)).max(10).default([]),
   })
   .refine((v) => !!v.lessonId || !!v.lessonTitle?.trim(), {
-    message: 'Choose a lesson or type your own',
+    message: 'Lesson is required',
     path: ['lessonId'],
   })
+  // A custom lesson names its scripture (v2's rule); a GCC lesson has its own.
+  .refine(
+    (v) =>
+      !!v.lessonId ||
+      !v.lessonTitle?.trim() ||
+      (v.scriptureReferences ?? []).length > 0,
+    {
+      message: 'Add at least one scripture reference',
+      path: ['scriptureReferences'],
+    },
+  )
 export type CellReportInput = z.input<typeof cellReportSchema>
 
 export const REPORT_RANGES = [
@@ -39,22 +50,30 @@ export const REPORT_RANGES = [
   'last_week',
   'this_month',
   'last_month',
+  'year_to_date',
+  'last_year',
   'all',
 ] as const
 export type ReportRange = (typeof REPORT_RANGES)[number]
 
 export const RANGE_LABEL: Record<ReportRange, string> = {
-  this_week: 'This week',
-  last_week: 'Last week',
-  this_month: 'This month',
-  last_month: 'Last month',
-  all: 'All time',
+  // v2's words for its date ranges.
+  this_week: 'This Week',
+  last_week: 'Last Week',
+  this_month: 'This Month',
+  last_month: 'Last Month',
+  year_to_date: 'Year To Date (YTD)',
+  last_year: 'Last Year',
+  all: 'All Time',
 }
 
 export const listReportsSchema = z.object({
   range: z.enum(REPORT_RANGES).optional(),
   mine: z.boolean().optional(),
   leader: z.string().optional(),
+  /** Reports led by this assistant (v2's link from Disciples with Cell
+   * Groups). */
+  assistant: z.string().optional(),
   type: z.enum(cellType.enumValues).optional(),
   page: z.number().int().min(1).optional(),
 })

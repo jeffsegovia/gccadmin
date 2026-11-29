@@ -74,11 +74,11 @@ function NewSessionPage() {
           : 'New consolidation'
       }
       back={{ to: '/soul-winning', label: 'Soul winning' }}
-      className="max-w-3xl"
+      className="max-w-3xl pb-0 md:pb-12"
     >
       <form
         noValidate
-        className="flex flex-col gap-5 border bg-card p-4 md:p-6 dark:border-transparent"
+        className="flex flex-col gap-5 md:rounded-xl md:border md:bg-card md:p-6 md:dark:border-transparent"
         onSubmit={async (e) => {
           e.preventDefault()
           const base = {
@@ -178,7 +178,9 @@ function NewSessionPage() {
             people={lessonPeople}
             value={lessonId}
             onChange={setLessonId}
-            placeholder="Choose a lesson"
+            placeholder="Select lesson"
+            searchPlaceholder="Search lessons"
+            emptyText="No lesson by that name."
           />
         </FormField>
         <FormField label="Assistant leader" optional>
@@ -198,7 +200,10 @@ function NewSessionPage() {
               New believers · {souls.filter((s) => s.name.trim()).length}
             </span>
             {souls.map((s, i) => (
-              <div key={i} className="flex min-w-0 flex-col gap-3 border p-3">
+              <div
+                key={i}
+                className="flex min-w-0 flex-col gap-3 border p-3 rounded-lg"
+              >
                 <div className="flex min-w-0 items-center gap-2">
                   <Input
                     aria-label={`Name ${i + 1}`}
@@ -235,7 +240,7 @@ function NewSessionPage() {
                   options={options(GENDER)}
                 />
                 <ChipChoice
-                  label="Group"
+                  label="Member Type"
                   value={s.memberType === 'UNCATEGORIZED' ? null : s.memberType}
                   onChange={(t) =>
                     setSouls(
@@ -280,11 +285,11 @@ function NewSessionPage() {
               Who was there · {picked.size}
             </span>
             {opts.believers.length === 0 ? (
-              <p className="border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+              <p className="border border-dashed px-4 py-6 text-center text-sm text-muted-foreground rounded-xl">
                 No new believers in this network yet.
               </p>
             ) : (
-              <div className="flex max-h-[24rem] flex-col overflow-y-auto border [&>*+*]:border-t">
+              <div className="flex max-h-[24rem] flex-col overflow-y-auto border [&>*+*]:border-t rounded-lg">
                 {opts.believers.map((b) => {
                   const on = picked.has(b.id)
                   return (
@@ -304,13 +309,6 @@ function NewSessionPage() {
                         on && 'bg-covered/8',
                       )}
                     >
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'h-6 w-1 shrink-0',
-                          b.gender === 'MALE' ? 'bg-men' : 'bg-women',
-                        )}
-                      />
                       <span className="min-w-0 flex-1 truncate font-medium">
                         {b.name}
                       </span>

@@ -23,9 +23,9 @@ function NewReportPage() {
       title="New cell report"
       description="Kept on this device until you save, so nothing is lost."
       back={{ to: '/reports', label: 'Cell reports' }}
-      className="max-w-3xl"
+      className="max-w-3xl pb-0 md:pb-12"
     >
-      <div className="border bg-card p-4 md:p-6 dark:border-transparent">
+      <div className="md:rounded-xl md:border md:bg-card md:p-6 md:dark:border-transparent">
         <ReportForm
           opts={opts}
           draftKey="new"
@@ -34,9 +34,11 @@ function NewReportPage() {
           onLeaderChange={async (leaderId) =>
             setOpts(await getReportFormOptions({ data: { leaderId } }))
           }
-          onSubmit={async (values) => {
+          onSubmit={async (values, again) => {
             const made = await createReport({ data: values })
             toast.success('Report saved')
+            // "Create another report": the form clears for the next one.
+            if (again) return
             await navigate({
               to: '/reports/$reportId',
               params: { reportId: made.id },

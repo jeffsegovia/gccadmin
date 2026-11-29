@@ -1,7 +1,19 @@
 import type { ReactNode } from 'react'
 import { cn } from 'cn'
-import type { ChurchStatus, Gender } from '@/db/schema'
-import { CHURCH_STATUS } from '@/lib/labels'
+import type {
+  CellStatus,
+  CellType,
+  SoulWinningReportType,
+  ChurchStatus,
+  MemberType,
+  ProcessLevel,
+} from '@/db/schema'
+import {
+  CELL_STATUS,
+  CHURCH_STATUS,
+  MEMBER_TYPE,
+  PROCESS_LEVEL,
+} from '@/lib/labels'
 
 export type Tone =
   'covered' | 'caution' | 'short' | 'primary' | 'men' | 'neutral'
@@ -12,11 +24,12 @@ const TONES: Record<Tone, string> = {
   short: 'bg-short/15 text-short',
   primary: 'bg-primary/15 text-primary',
   men: 'bg-men/15 text-men',
-  neutral: 'bg-muted text-muted-foreground',
+  neutral: 'bg-muted text-foreground/80',
 }
 
-/** A small word in a tint: Regular, 1st visit, Closed. Always a word,
- * never color alone. */
+/** A small word: gray by default, as in the redesign (27 November 2026).
+ * A tint only says something needs a look (No Sunday yet, Not yet) or is
+ * done (Reported). Always a word, never color alone. */
 export function Pill({
   tone = 'neutral',
   children,
@@ -29,7 +42,8 @@ export function Pill({
   return (
     <span
       className={cn(
-        'inline-flex h-6 max-w-full shrink-0 items-center gap-1 px-2 text-xs font-medium whitespace-nowrap',
+        // Tiny, as in Osamu: a word, not a button.
+        'inline-flex h-5 w-fit max-w-full shrink-0 items-center gap-1 rounded-md px-1.5 text-xs leading-none font-medium whitespace-nowrap',
         TONES[tone],
         className,
       )}
@@ -39,52 +53,82 @@ export function Pill({
   )
 }
 
-export function ChurchStatusPill({ status }: { status: ChurchStatus }) {
-  const tone: Tone =
-    status === 'REGULAR' ? 'covered' : status === 'ACS' ? 'primary' : 'neutral'
-  return <Pill tone={tone}>{CHURCH_STATUS[status]}</Pill>
-}
-
-/** A thin colored bar beside a name: men blue, women pink (with the word
- * in the row's second line or the screen reader text). */
-export function GenderBar({ gender }: { gender: Gender }) {
+/** Cell Status as a badge: Regular, or the 1st to 3rd timer. */
+export function CellStatusPill({
+  status,
+  named,
+}: {
+  status: CellStatus
+  named?: boolean
+}) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'h-7 w-1 shrink-0',
-        gender === 'MALE' ? 'bg-men' : 'bg-women',
-      )}
-    />
+    <Pill>{named ? `Cell · ${CELL_STATUS[status]}` : CELL_STATUS[status]}</Pill>
   )
 }
 
-export function PersonAvatar({
-  name,
-  gender,
-  className,
+/** Process Level as a badge (the Growth Process step). */
+export function ProcessLevelPill({ level }: { level: ProcessLevel }) {
+  return <Pill>{PROCESS_LEVEL[level]}</Pill>
+}
+
+/** Member Type as a badge, the word only. */
+export function MemberTypePill({ type }: { type: MemberType }) {
+  return <Pill>{MEMBER_TYPE[type]}</Pill>
+}
+
+/** Church Status as a badge. `named` adds "Church ·" where it sits beside
+ * Cell Status and both could read Regular. */
+export function ChurchStatusPill({
+  status,
+  named,
 }: {
-  name: string
-  gender: Gender
-  className?: string
+  status: ChurchStatus
+  named?: boolean
 }) {
-  const letters = name
-    .replace(/^(ptr|ptra|pastor|bro|sis)\.?\s+/i, '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('')
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'grid size-9 shrink-0 place-items-center rounded-full text-[13px] font-semibold',
-        gender === 'MALE' ? 'bg-men/15 text-men' : 'bg-women/15 text-women',
-        className,
-      )}
-    >
-      {letters}
-    </span>
+    <Pill>
+      {named ? `Church · ${CHURCH_STATUS[status]}` : CHURCH_STATUS[status]}
+    </Pill>
+  )
+}
+
+/** A lesson's source, as v2 tagged it: GCC Lesson or Custom, as a gray
+ * badge beside the lesson's name. */
+export function LessonTag({ custom }: { custom: boolean }) {
+  return <Pill>{custom ? 'Custom' : 'GCC Lesson'}</Pill>
+}
+
+/* One color per report kind, everywhere (badges, charts, PDF): the
+   Insights series colors, checked for color-blind separation.
+   Discipleship is green, as in v2. */
+export const KIND_COLOR = {
+  OPEN: 'var(--series-1)',
+  DISCIPLESHIP: 'var(--series-3)',
+  SOULWINNING: 'var(--series-2)',
+  SOUL_WINNING: 'var(--series-2)',
+  CONSOLIDATION: 'var(--series-4)',
+} as const
+
+const KIND_LABEL = {
+  OPEN: 'Open Cell',
+  DISCIPLESHIP: 'Discipleship',
+  SOULWINNING: 'Soul Winning',
+  SOUL_WINNING: 'Soul Winning',
+  CONSOLIDATION: 'Consolidation',
+} as const
+
+/** A report's kind as a gray badge with a dot in its color (the color it
+ * has in the charts and PDF): Open Cell, Discipleship, Soul Winning,
+ * Consolidation. */
+export function KindPill({ kind }: { kind: CellType | SoulWinningReportType }) {
+  return (
+    <Pill>
+      <span
+        aria-hidden="true"
+        className="mr-1 inline-block size-1.5 rounded-full align-middle"
+        style={{ background: KIND_COLOR[kind] }}
+      />
+      {KIND_LABEL[kind]}
+    </Pill>
   )
 }

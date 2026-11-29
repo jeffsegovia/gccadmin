@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
-  ChevronLeft,
-  ChevronRight,
+  ArrowDown,
   Download,
   Ellipsis,
   Link2,
-  ListFilter,
+  PhoneCall,
   Plus,
   Upload,
   Users,
@@ -15,15 +14,20 @@ import { toast } from 'sonner'
 import { cn } from 'cn'
 import { Empty, Page } from '@/components/shell/page'
 import { ListSearch } from '@/components/list-search'
-import { ChurchStatusPill, PersonAvatar, Pill } from '@/components/status-pill'
+import {
+  CellStatusPill,
+  ChurchStatusPill,
+  Pill,
+  ProcessLevelPill,
+} from '@/components/status-pill'
 import {
   FiltersDialog,
   countFilters,
 } from '@/components/disciples/filters-dialog'
 import { ImportDialog } from '@/components/disciples/import-dialog'
-import { Segmented } from '@/components/ui/segmented'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Group } from '@/components/ui/list'
+import { Group, RowChevron, rowClass } from '@/components/ui/list'
+import { Segmented } from '@/components/ui/segmented'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,8 +36,17 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { listDisciplesSchema } from '@/lib/disciples/schema'
 import { writeDisciplesFile } from '@/lib/disciples/spreadsheet'
-import { CELL_STATUS, MEMBER_TYPE, PROCESS_LEVEL } from '@/lib/labels'
-import { manilaDay } from '@/lib/dates'
+import {
+  CELL_STATUS,
+  CHURCH_STATUS,
+  MEMBER_TYPE,
+  PROCESS_LEVEL,
+  plural,
+} from '@/lib/labels'
+import { FilterBar } from '@/components/filter-bar'
+import type { ActiveFilter } from '@/components/filter-bar'
+import { manilaDay, shortDate } from '@/lib/dates'
+import { Pager } from '@/components/pager'
 import { messageOf } from '@/lib/errors'
 import {
   exportDisciples,
@@ -59,21 +72,34 @@ function portalText(d: DiscipleRow) {
 }
 
 function sub(d: DiscipleRow) {
-  return [
-    MEMBER_TYPE[d.memberType],
-    PROCESS_LEVEL[d.processLevel],
-    d.handledByName ?? d.leaderName,
-  ]
+  return [MEMBER_TYPE[d.memberType], d.handledByName ?? d.leaderName]
     .filter(Boolean)
     .join(' · ')
 }
 
+function lastSeen(d: DiscipleRow) {
+  return d.lastSunday
+    ? `Last Sunday: ${shortDate(d.lastSunday)}`
+    : 'Not at a Sunday yet'
+}
+
 function Role({ d }: { d: DiscipleRow }) {
   if (d.isPrimary)
-    return <span className="text-[11px] text-primary">Primary leader</span>
+    return <span className="text-xs text-primary">Primary leader</span>
   if (d.isMyPrimary)
-    return <span className="text-[11px] text-primary">Assistant leader</span>
+    return <span className="text-xs text-primary">Assistant leader</span>
   return null
+}
+
+/** A row's second line on phones: the role first when there is one,
+ * then the group and who handles them. */
+function phoneSub(d: DiscipleRow) {
+  const role = d.isPrimary
+    ? 'Primary leader'
+    : d.isMyPrimary
+      ? 'Assistant leader'
+      : null
+  return [role, sub(d)].filter(Boolean).join(' · ')
 }
 
 function DisciplesPage() {
@@ -89,9 +115,66 @@ function DisciplesPage() {
       replace: true,
     })
   const filters = countFilters(search)
-  const pages = Math.max(1, Math.ceil(data.total / data.pageSize))
-  const from = data.total ? (data.page - 1) * data.pageSize + 1 : 0
-  const to = Math.min(data.total, data.page * data.pageSize)
+  const nameIn = (
+    list: ReadonlyArray<{ id: string; name: string }>,
+    id: string,
+  ) => list.find((p) => p.id === id)?.name ?? 'Someone'
+  // Each filter that's on, as a chip that removes it.
+  const multi = <TKey extends string>(
+    key: 'memberType' | 'churchStatus' | 'cellStatus' | 'processLevel',
+    values: ReadonlyArray<TKey> | undefined,
+    words: Record<TKey, string>,
+  ): Array<ActiveFilter> =>
+    (values ?? []).map((v) => ({
+      key: `${key}-${v}`,
+      label: words[v],
+      clear: () => {
+        const rest = (values ?? []).filter((x) => x !== v)
+        setSearch({ [key]: rest.length ? rest : undefined })
+      },
+    }))
+  const activeFilters: Array<ActiveFilter> = [
+    ...(search.status && search.status !== 'active'
+      ? [
+          {
+            key: 'status',
+            label: search.status === 'inactive' ? 'Inactive' : 'Assistants',
+            clear: () => setSearch({ status: undefined }),
+          },
+        ]
+      : []),
+    ...(search.away
+      ? [
+          {
+            key: 'away',
+            label: 'Missed the last 4 Sundays',
+            clear: () => setSearch({ away: undefined, sort: undefined }),
+          },
+        ]
+      : []),
+    ...(search.leader
+      ? [
+          {
+            key: 'leader',
+            label: `Network: ${nameIn(data.leaders, search.leader)}`,
+            clear: () => setSearch({ leader: undefined }),
+          },
+        ]
+      : []),
+    ...(search.handledBy
+      ? [
+          {
+            key: 'handledBy',
+            label: `Handled by ${nameIn(data.handlers, search.handledBy)}`,
+            clear: () => setSearch({ handledBy: undefined }),
+          },
+        ]
+      : []),
+    ...multi('memberType', search.memberType, MEMBER_TYPE),
+    ...multi('churchStatus', search.churchStatus, CHURCH_STATUS),
+    ...multi('cellStatus', search.cellStatus, CELL_STATUS),
+    ...multi('processLevel', search.processLevel, PROCESS_LEVEL),
+  ]
 
   async function exportAll() {
     try {
@@ -120,7 +203,7 @@ function DisciplesPage() {
                   aria-label="Import or export"
                 >
                   <Ellipsis aria-hidden="true" />
-                  <span className="max-md:hidden">Import / export</span>
+                  <span className="max-md:sr-only">Import / export</span>
                 </Button>
               }
             />
@@ -133,50 +216,69 @@ function DisciplesPage() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Link
-            to="/disciples/new"
-            className={buttonVariants({
-              size: 'lg',
-              className: 'max-md:hidden',
-            })}
-          >
-            <Plus aria-hidden="true" /> Add disciple
+          <Link to="/disciples/new" className={buttonVariants({ size: 'lg' })}>
+            <Plus aria-hidden="true" /> Add
+            <span className="max-md:hidden">disciple</span>
           </Link>
         </>
       }
     >
-      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-center">
-        {data.everyone && data.myId && (
-          <Segmented
-            label="Whose"
-            className="md:w-64"
-            value={data.scope}
-            onChange={(scope) => setSearch({ scope })}
-            options={[
-              { value: 'mine', label: 'Mine' },
-              { value: 'all', label: 'Everyone' },
-            ]}
-          />
-        )}
-        <div className="flex min-w-0 flex-1 gap-2">
-          <ListSearch
-            value={search.q}
-            placeholder="Search disciples"
-            onChange={(q) => setSearch({ q })}
-          />
-          <Button
-            variant={filters ? 'outline' : 'secondary'}
-            size="lg"
-            className={cn(
-              'h-11 shrink-0 md:h-10',
-              filters && 'border-primary/50 text-primary',
-            )}
-            onClick={() => setFiltering(true)}
-          >
-            <ListFilter aria-hidden="true" /> Filters
-            {filters ? ` · ${filters}` : ''}
-          </Button>
-        </div>
+      {data.everyone && data.myId && (
+        <Segmented
+          label="Whose disciples"
+          value={data.scope}
+          onChange={(scope) => setSearch({ scope })}
+          options={[
+            { value: 'mine', label: 'Mine' },
+            { value: 'all', label: 'Everyone' },
+          ]}
+          className="md:max-w-sm"
+        />
+      )}
+      <FilterBar
+        active={activeFilters}
+        onOpen={() => setFiltering(true)}
+        onClearAll={() =>
+          setSearch({
+            status: undefined,
+            leader: undefined,
+            handledBy: undefined,
+            away: undefined,
+            memberType: undefined,
+            churchStatus: undefined,
+            cellStatus: undefined,
+            processLevel: undefined,
+          })
+        }
+      >
+        <ListSearch
+          value={search.q}
+          placeholder="Search disciples"
+          onChange={(q) => setSearch({ q })}
+        />
+      </FilterBar>
+
+      <div className="-mt-2 flex">
+        <button
+          type="button"
+          aria-pressed={!!search.away}
+          onClick={() =>
+            setSearch(
+              search.away
+                ? { away: undefined, sort: undefined }
+                : { away: true, sort: 'lastSeen' },
+            )
+          }
+          className={cn(
+            'inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors',
+            search.away
+              ? 'border-primary bg-primary/10 text-primary'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <PhoneCall aria-hidden="true" className="size-3.5" />
+          Missed the last 4 Sundays
+        </button>
       </div>
 
       {data.rows.length === 0 ? (
@@ -186,55 +288,127 @@ function DisciplesPage() {
             search.q || filters ? 'No disciples match.' : 'No disciples yet.'
           }
         >
-          <Link to="/disciples/new" className={buttonVariants()}>
-            <Plus aria-hidden="true" /> Add disciple
-          </Link>
+          {search.q || filters ? (
+            <Button
+              variant="secondary"
+              onClick={() =>
+                setSearch({
+                  q: undefined,
+                  status: undefined,
+                  leader: undefined,
+                  handledBy: undefined,
+                  away: undefined,
+                  memberType: undefined,
+                  churchStatus: undefined,
+                  cellStatus: undefined,
+                  processLevel: undefined,
+                })
+              }
+            >
+              Clear search and filters
+            </Button>
+          ) : (
+            <Link to="/disciples/new" className={buttonVariants()}>
+              <Plus aria-hidden="true" /> Add disciple
+            </Link>
+          )}
         </Empty>
       ) : (
         <>
-          {/* Phones: rows. */}
+          {/* Phones: two-line rows (as in Osamu). Badges only for what
+              isn't the norm: Regular says nothing; the table on wide
+              screens shows every status. */}
+          {/* The list says what its last column is, as in the redesign. */}
+          <div className="-mb-3 flex items-baseline justify-between px-0.5 text-[13px] font-medium text-muted-foreground md:hidden">
+            <span>{plural(data.total, 'disciple')}</span>
+            <span>Last Sunday</span>
+          </div>
           <Group className="md:hidden">
             {data.rows.map((d) => (
               <Link
                 key={d.id}
                 to="/disciples/$discipleId"
                 params={{ discipleId: d.id }}
-                className="flex min-h-15 min-w-0 items-center gap-3 px-3.5 py-2"
+                className={rowClass}
               >
-                <PersonAvatar name={d.name} gender={d.gender} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[15px] font-medium">
-                    {d.name}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[15px] font-medium">
+                      {d.name}
+                    </span>
+                    {d.churchStatus !== 'REGULAR' && (
+                      <ChurchStatusPill status={d.churchStatus} />
+                    )}
+                    {d.cellStatus !== 'REGULAR' && (
+                      <CellStatusPill status={d.cellStatus} />
+                    )}
                   </span>
                   <span className="truncate text-xs text-muted-foreground">
-                    {sub(d)}
+                    {phoneSub(d)}
                   </span>
-                  <Role d={d} />
                 </span>
-                <ChurchStatusPill status={d.churchStatus} />
+                {d.lastSunday ? (
+                  <span
+                    className="shrink-0 text-xs text-muted-foreground numeric"
+                    title={lastSeen(d)}
+                  >
+                    {shortDate(d.lastSunday)}
+                  </span>
+                ) : (
+                  <Pill tone="caution">No Sunday yet</Pill>
+                )}
+                <RowChevron />
               </Link>
             ))}
           </Group>
           {/* Wide screens: a table that scrolls inside its box. */}
-          <div className="overflow-x-auto border bg-card max-md:hidden">
-            <table className="w-full min-w-[56rem] border-collapse text-sm">
+          <div className="overflow-x-auto border bg-card max-md:hidden rounded-xl">
+            <table className="w-full min-w-[56rem] border-collapse text-sm [&_th]:whitespace-nowrap">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
-                  {[
-                    'Name',
-                    'Leader',
-                    'Group',
-                    'Growth step',
-                    'Church',
-                    'Cell',
-                    'Portal',
-                  ].map((h) => (
+                  {(
+                    [
+                      ['Name', 'name'],
+                      ['Leader'],
+                      ['Process Level', 'process'],
+                      ['Church Status'],
+                      ['Cell Status'],
+                      ['Last Sunday', 'lastSeen'],
+                      ['Portal'],
+                    ] as const
+                  ).map(([h, sortKey]) => (
                     <th
                       key={h}
                       scope="col"
+                      aria-sort={
+                        sortKey && (search.sort ?? 'name') === sortKey
+                          ? 'ascending'
+                          : undefined
+                      }
                       className="px-3 py-2.5 font-medium first:pl-4"
                     >
-                      {h}
+                      {sortKey ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSearch({
+                              sort: sortKey === 'name' ? undefined : sortKey,
+                            })
+                          }
+                          className={cn(
+                            'inline-flex items-center gap-1 hover:text-foreground',
+                            (search.sort ?? 'name') === sortKey &&
+                              'text-foreground',
+                          )}
+                        >
+                          {h}
+                          {(search.sort ?? 'name') === sortKey && (
+                            <ArrowDown aria-hidden="true" className="size-3" />
+                          )}
+                        </button>
+                      ) : (
+                        h
+                      )}
                     </th>
                   ))}
                 </tr>
@@ -243,40 +417,49 @@ function DisciplesPage() {
                 {data.rows.map((d) => {
                   const portal = portalText(d)
                   return (
-                    <tr key={d.id} className="border-t hover:bg-muted/40">
+                    <tr
+                      key={d.id}
+                      onClick={() =>
+                        void navigate({
+                          to: '/disciples/$discipleId',
+                          params: { discipleId: d.id },
+                        })
+                      }
+                      className="cursor-pointer border-t hover:bg-muted/40"
+                    >
                       <td className="max-w-64 py-2 pr-3 pl-4">
                         <Link
                           to="/disciples/$discipleId"
                           params={{ discipleId: d.id }}
                           className="flex min-w-0 items-center gap-2.5"
                         >
-                          <PersonAvatar
-                            name={d.name}
-                            gender={d.gender}
-                            className="size-8 text-xs"
-                          />
                           <span className="flex min-w-0 flex-col">
                             <span className="truncate font-medium">
                               {d.name}
                             </span>
-                            <Role d={d} />
+                            <span className="flex gap-1.5">
+                              <Role d={d} />
+                              <span className="text-xs text-muted-foreground">
+                                {MEMBER_TYPE[d.memberType]}
+                              </span>
+                            </span>
                           </span>
                         </Link>
                       </td>
                       <td className="max-w-48 truncate px-3 py-2 text-foreground/85">
                         {d.handledByName ?? d.leaderName ?? '—'}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap text-foreground/85">
-                        {MEMBER_TYPE[d.memberType]}
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap text-foreground/85">
-                        {PROCESS_LEVEL[d.processLevel]}
+                      <td className="px-3 py-2">
+                        <ProcessLevelPill level={d.processLevel} />
                       </td>
                       <td className="px-3 py-2">
                         <ChurchStatusPill status={d.churchStatus} />
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap text-foreground/85">
-                        {CELL_STATUS[d.cellStatus]}
+                      <td className="px-3 py-2">
+                        <CellStatusPill status={d.cellStatus} />
+                      </td>
+                      <td className="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground">
+                        {d.lastSunday ? shortDate(d.lastSunday) : '—'}
                       </td>
                       <td
                         className={cn(
@@ -298,57 +481,15 @@ function DisciplesPage() {
               </tbody>
             </table>
           </div>
-          <div className="flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
-            <span>
-              {from}–{to} of {data.total.toLocaleString('en-US')}
-            </span>
-            <div className="flex gap-1.5">
-              <Link
-                to="."
-                search={(prev) => ({
-                  ...prev,
-                  page: data.page - 1 > 1 ? data.page - 1 : undefined,
-                })}
-                disabled={data.page <= 1}
-                aria-label="Previous page"
-                className={buttonVariants({
-                  variant: 'secondary',
-                  size: 'icon-lg',
-                  className:
-                    data.page <= 1 ? 'pointer-events-none opacity-40' : '',
-                })}
-              >
-                <ChevronLeft aria-hidden="true" />
-              </Link>
-              <Link
-                to="."
-                search={(prev) => ({ ...prev, page: data.page + 1 })}
-                disabled={data.page >= pages}
-                aria-label="Next page"
-                className={buttonVariants({
-                  variant: 'secondary',
-                  size: 'icon-lg',
-                  className:
-                    data.page >= pages ? 'pointer-events-none opacity-40' : '',
-                })}
-              >
-                <ChevronRight aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
+          <Pager page={data.page} total={data.total} pageSize={data.pageSize} />
         </>
-      )}
-      {!data.everyone && data.rows.length > 0 && (
-        <p className="text-xs text-muted-foreground">
-          <Pill tone="neutral">Tip</Pill> Open a disciple to share their portal
-          link.
-        </p>
       )}
       <FiltersDialog
         open={filtering}
         onOpenChange={setFiltering}
         value={search}
         leaders={data.leaders}
+        handlers={data.handlers}
         onApply={(f) => setSearch({ ...f })}
       />
       <ImportDialog

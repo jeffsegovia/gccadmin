@@ -33,18 +33,21 @@
   --border: oklch(0.91 0.002 85);
   --input: oklch(0.87 0.002 85);
   --ring: oklch(0.5 0.1 75);
-  --radius: 0rem;
+  --radius: 0.5rem;
 
   --covered: oklch(0.5 0.12 155);
   --caution: oklch(0.55 0.15 55);
   --short: oklch(0.55 0.21 27);
+  --rose: oklch(0.62 0.19 5);
   --men: oklch(0.5 0.13 245);
   --women: oklch(0.52 0.16 350);
-  --chart-1: oklch(0.6 0.12 75);
-  --chart-2: oklch(0.5 0.12 155);
-  --chart-3: oklch(0.55 0.1 245);
-  --chart-4: oklch(0.6 0 0);
-  --chart-5: oklch(0.55 0.15 55);
+  /* v2's chart colors (blue, rose, amber, green, purple), the same in
+     both themes so a kind keeps its color. */
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.645 0.246 16.439);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.696 0.17 162.48);
+  --chart-5: oklch(0.627 0.265 303.9);
   /* Report kinds in trend charts (validated: dataviz reference slots 1-4). */
   --series-1: #257de0;
   --series-2: #f47230;
@@ -77,13 +80,14 @@
   --covered: oklch(0.8 0.13 158);
   --caution: oklch(0.77 0.15 55);
   --short: oklch(0.71 0.17 22);
+  --rose: oklch(0.74 0.15 5);
   --men: oklch(0.8 0.1 240);
   --women: oklch(0.8 0.1 350);
-  --chart-1: oklch(0.8 0.12 80);
-  --chart-2: oklch(0.8 0.13 158);
-  --chart-3: oklch(0.8 0.1 240);
-  --chart-4: oklch(0.45 0 0);
-  --chart-5: oklch(0.77 0.15 55);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.645 0.246 16.439);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.696 0.17 162.48);
+  --chart-5: oklch(0.627 0.265 303.9);
   --series-1: #338ced;
   --series-2: #e76624;
   --series-3: #00a888;
@@ -127,6 +131,8 @@
   --color-covered: var(--covered);
   --color-caution: var(--caution);
   --color-short: var(--short);
+  /* Birthdays. */
+  --color-rose: var(--rose);
   --color-men: var(--men);
   --color-women: var(--women);
   --color-chart-1: var(--chart-1);
@@ -139,15 +145,16 @@
   --color-series-3: var(--series-3);
   --color-series-4: var(--series-4);
 
-  /* Square corners, whatever size a component asks for. */
-  --radius-xs: 0px;
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  --radius-2xl: 0px;
-  --radius-3xl: 0px;
-  --radius-4xl: 0px;
+  /* Osamu's soft corners: steps of 2px around --radius (8px), capped at
+     12px, so big panels stay square-ish instead of growing rounder. */
+  --radius-xs: calc(var(--radius) - 6px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+  --radius-2xl: calc(var(--radius) + 4px);
+  --radius-3xl: calc(var(--radius) + 4px);
+  --radius-4xl: calc(var(--radius) + 4px);
 }
 
 @layer base {

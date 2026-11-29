@@ -17,6 +17,8 @@ database** as v2.
   coming up, growth step, attendance and lessons, lets them fix their
   phone and address, and lets an assistant leader **report a cell group**
   for the people they handle (the network leader is their primary leader).
+  Their leader chooses which lesson series they can report and whether a
+  custom lesson is allowed (the portal sheet's Lessons).
 - **Cell reports**: by week, filters, PDF, new/edit with a draft kept on
   the device and a suggested next lesson.
 - **Soul winning**: soul-winning and consolidation sessions, new believers,
@@ -56,6 +58,9 @@ from `migrations/*.sql` (additive only), applied once each by
 `pnpm db:migrate` and recorded in `_gcc_migrations`:
 
 - `0001`: `Disciple.contactNo`, the `DisciplePortalLink` table, two indexes.
+- `0004`: `DisciplePortalLink.lessonSeriesIds` and `allowCustomLesson`:
+  which lesson series a disciple's portal offers (null is every series)
+  and whether it allows a custom lesson, chosen in the portal sheet.
 
 ## Roles
 
@@ -120,7 +125,7 @@ when someone taps a button; nothing is scheduled. The copies are in
 | Email                                                       | Sent when                                                           | To                             |
 | ----------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------ |
 | Cell report reminder (catch-up wording after 14 quiet days) | An admin taps Email reminder (Home, Leaders); once a day per leader | Leaders not reported this week |
-| Weekly summary                                              | An admin or pastor taps it on Insights; once a week                 | Admins and pastors             |
+| Weekly or monthly report (also a downloadable image)        | An admin or pastor taps Send a report on Insights; once a period    | Admins and pastors             |
 | Report from a disciple's page                               | The disciple saves the report                                       | Their network leader           |
 | Leader account linked                                       | An admin links a sign-in on Leaders                                 | That leader                    |
 
@@ -134,3 +139,12 @@ email never fails the action that sent it.
 Chromium. The shortcuts (long-press the app icon) are in
 `public/manifest.webmanifest`: New cell report, Take attendance, Add a
 disciple and New soul-winning session.
+
+## User guides
+
+More › Help (and the account menu on wide screens) downloads two PDFs in
+`public/guides/`: the GCC Admin user guide and the Disciple portal guide,
+for leaders to send their disciples. They're written in HTML in
+`scripts/guides/` with phone screenshots of the seeded church in
+`scripts/guides/img/`, and rendered by `pnpm guides`. When a screen they
+show changes, update the page and its screenshot, then run it again.

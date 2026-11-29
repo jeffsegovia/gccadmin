@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { Copy, Power, RefreshCw, Share2 } from 'lucide-react'
+import { BookOpen, Copy, Power, RefreshCw, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   ResponsiveDialog,
@@ -11,6 +11,11 @@ import {
 } from '@/components/responsive-dialog'
 import { PendingButton } from '@/components/pending-button'
 import { Button } from '@/components/ui/button'
+import { Group, RowChevron, rowClass } from '@/components/ui/list'
+import {
+  PortalLessonsForm,
+  portalLessonsSummary,
+} from '@/components/disciples/portal-lessons'
 import { Spinner } from '@/components/ui/spinner'
 import { messageOf } from '@/lib/errors'
 import {
@@ -35,7 +40,13 @@ export function PortalSheet({
   lastOpenedAt: Date | string | null
 }) {
   const router = useRouter()
-  const [token, setToken] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<Awaited<
+    ReturnType<typeof ensurePortalLink>
+  > | null>(null)
+  const token = sheet?.token ?? null
+  const setToken = (t: string) => setSheet((cur) => cur && { ...cur, token: t })
+  // The link, or the Lessons choice in its place (one sheet, no stacking).
+  const [view, setView] = useState<'link' | 'lessons'>('link')
   const [error, setError] = useState<string | null>(null)
   const first = disciple.name.split(' ')[0] ?? disciple.name
 
@@ -43,10 +54,11 @@ export function PortalSheet({
     if (!open) return
     let live = true
     setError(null)
+    setView('link')
     ensurePortalLink({ data: { id: disciple.id } })
       .then((r) => {
         if (!live) return
-        setToken(r.token)
+        setSheet(r)
         void router.invalidate()
       })
       .catch((e) => live && setError(messageOf(e)))
@@ -74,14 +86,29 @@ export function PortalSheet({
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
-        ) : !token ? (
+        ) : !sheet || !token ? (
           <div className="grid place-items-center py-10">
             <Spinner />
           </div>
+        ) : view === 'lessons' ? (
+          <PortalLessonsForm
+            discipleId={disciple.id}
+            first={first}
+            value={sheet.lessons}
+            series={sheet.series}
+            onBack={() => setView('link')}
+            onSaved={(lessons) => {
+              setSheet({ ...sheet, lessons })
+              setView('link')
+            }}
+          />
         ) : (
           <div className="flex min-w-0 flex-col gap-4">
-            <div className="flex min-w-0 items-center gap-4 border bg-background p-4">
-              <QrCode value={url} className="size-28 shrink-0 bg-white p-2" />
+            <div className="flex min-w-0 items-center gap-4 border bg-background p-4 rounded-xl">
+              <QrCode
+                value={url}
+                className="size-28 shrink-0 rounded-lg bg-white p-2"
+              />
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="font-mono text-[13px] break-all">
                   {url.replace(/^https?:\/\//, '')}
@@ -131,6 +158,25 @@ export function PortalSheet({
                 <Share2 aria-hidden="true" /> Share
               </Button>
             </div>
+            <Group>
+              <button
+                type="button"
+                className={`${rowClass} hover:bg-muted/50`}
+                onClick={() => setView('lessons')}
+              >
+                <BookOpen
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-[15px] font-medium">Lessons</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {portalLessonsSummary(sheet.lessons, sheet.series)}
+                  </span>
+                </span>
+                <RowChevron />
+              </button>
+            </Group>
             <div className="flex flex-col border-t">
               <PendingButton
                 variant="ghost"

@@ -5,15 +5,29 @@ import {
   useNavigate,
   useRouter,
 } from '@tanstack/react-router'
-import { Check, ListChecks, Plus, Sprout, Trash2, X } from 'lucide-react'
+import {
+  Check,
+  HeartHandshake,
+  ListChecks,
+  Plus,
+  Sprout,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { cn } from 'cn'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { toast } from 'sonner'
 import { Empty, Page } from '@/components/shell/page'
 import { ReportsTabs } from '@/components/reports-tabs'
 import { ListSearch } from '@/components/list-search'
-import { GenderBar, Pill } from '@/components/status-pill'
+import { Pill } from '@/components/status-pill'
 import { buttonVariants, Button } from '@/components/ui/button'
-import { Group } from '@/components/ui/list'
-import { Segmented } from '@/components/ui/segmented'
+import { Group, RowChevron } from '@/components/ui/list'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   AlertDialog,
@@ -26,11 +40,15 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { BelieverSheet } from '@/components/soul-winning/believer-sheet'
+import { SoulWinningFiltersDialog } from '@/components/soul-winning/filters-dialog'
+import { FilterBar } from '@/components/filter-bar'
+import type { ActiveFilter } from '@/components/filter-bar'
 import { RANGE_LABEL, REPORT_RANGES } from '@/lib/cell-reports/schema'
 import type { ReportRange } from '@/lib/cell-reports/schema'
-import { listSoulWinningSchema } from '@/lib/soul-winning/schema'
-import { MEMBER_TYPE, SOUL_WINNING_TYPE } from '@/lib/labels'
-import { shortDate } from '@/lib/dates'
+import { SOUL_PAGE, listSoulWinningSchema } from '@/lib/soul-winning/schema'
+import { Pager } from '@/components/pager'
+import { MEMBER_TYPE } from '@/lib/labels'
+import { dateTime, shortDate } from '@/lib/dates'
 import { messageOf } from '@/lib/errors'
 import {
   deleteSoulWinning,
@@ -54,9 +72,76 @@ function SoulWinningPage() {
   const [open, setOpen] = useState<string | null>(null)
   const close = useCallback(() => setOpen(null), [])
   const view = search.view ?? 'sessions'
+  const tab =
+    view === 'souls'
+      ? 'souls'
+      : search.type === 'CONSOLIDATION'
+        ? 'CONSOLIDATION'
+        : 'SOUL_WINNING'
+  const conso = tab === 'CONSOLIDATION'
+  const [filtering, setFiltering] = useState(false)
+  const nameOf = (
+    list: ReadonlyArray<{ id: string; name: string }>,
+    id?: string,
+  ) => list.find((p) => p.id === id)?.name ?? 'Someone'
+  // Each filter that's on, as a chip that removes it.
+  const active: Array<ActiveFilter> = [
+    ...(search.mine
+      ? [{ key: 'mine', label: 'Mine', clear: () => set({ mine: undefined }) }]
+      : []),
+    ...(search.leader
+      ? [
+          {
+            key: 'leader',
+            label: `Network: ${nameOf(data.leaders, search.leader)}`,
+            clear: () => set({ leader: undefined }),
+          },
+        ]
+      : []),
+    ...(view === 'souls' && search.wonBy
+      ? [
+          {
+            key: 'wonBy',
+            label: `Won by ${nameOf(data.winners, search.wonBy)}`,
+            clear: () => set({ wonBy: undefined }),
+          },
+        ]
+      : []),
+    ...(view === 'souls'
+      ? (search.memberType ?? []).map((t) => ({
+          key: `type-${t}`,
+          label: MEMBER_TYPE[t],
+          clear: () =>
+            set({
+              memberType:
+                (search.memberType ?? []).filter((x) => x !== t).length > 0
+                  ? (search.memberType ?? []).filter((x) => x !== t)
+                  : undefined,
+            }),
+        }))
+      : []),
+    ...(view === 'souls' && search.lessons
+      ? [
+          {
+            key: 'lessons',
+            label:
+              search.lessons === 'soul-winning'
+                ? 'Soul Winning lessons'
+                : 'Consolidation lessons',
+            clear: () => set({ lessons: undefined }),
+          },
+        ]
+      : []),
+  ]
+  const track = (id: string) =>
+    set({ view: 'souls', type: undefined, session: id, q: undefined })
   const range: ReportRange = search.range ?? 'this_month'
+  // Any change of filter starts again at the first page.
   const set = (next: Partial<typeof search>) =>
-    void navigate({ search: (prev) => ({ ...prev, ...next }), replace: true })
+    void navigate({
+      search: (prev) => ({ ...prev, ...next, page: undefined }),
+      replace: true,
+    })
 
   return (
     <Page
@@ -64,67 +149,103 @@ function SoulWinningPage() {
       title="Soul winning"
       description={`${RANGE_LABEL[range]}${search.mine || !data.everyone ? ' · your network' : ''}`}
       action={
-        <>
-          <Link
-            to="/soul-winning/new"
-            search={{ type: 'CONSOLIDATION' }}
-            className={buttonVariants({
-              variant: 'secondary',
-              size: 'lg',
-              className: 'max-md:hidden',
-            })}
-          >
-            Consolidation
-          </Link>
-          <Link
-            to="/soul-winning/new"
-            className={buttonVariants({
-              size: 'lg',
-              className: 'max-md:hidden',
-            })}
-          >
-            <Plus aria-hidden="true" /> New session
-          </Link>
-        </>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button size="lg">
+                <Plus aria-hidden="true" /> New
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem render={<Link to="/soul-winning/new" />}>
+              <Sprout /> Soul winning session
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/soul-winning/new"
+                  search={{ type: 'CONSOLIDATION' }}
+                />
+              }
+            >
+              <HeartHandshake /> Consolidation session
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       }
     >
       <ReportsTabs on="soul" />
-      <div className="grid grid-cols-3 border bg-card [&>*+*]:border-l">
-        {[
-          ['SW sessions', data.stats.sw, ''],
-          ['Consolidation', data.stats.conso, ''],
-          ['New souls', data.stats.souls, 'text-covered'],
-        ].map(([label, value, tone]) => (
-          <div
-            key={label as string}
-            className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5 md:px-4"
+      {/* The three figures are the three pages (v2's): tap one to see it. */}
+      <div
+        role="tablist"
+        aria-label="Show"
+        className="grid grid-cols-3 overflow-hidden rounded-xl border bg-card [&>*+*]:border-l"
+      >
+        {(
+          [
+            ['SOUL_WINNING', 'Soul winning', data.stats.sw, ''],
+            ['CONSOLIDATION', 'Consolidation', data.stats.conso, ''],
+            ['souls', 'New believers', data.stats.souls, 'text-covered'],
+          ] as const
+        ).map(([value, label, n, tone]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={tab === value}
+            onClick={() =>
+              set(
+                value === 'souls'
+                  ? { view: 'souls', type: undefined }
+                  : {
+                      view: undefined,
+                      session: undefined,
+                      type: value === 'CONSOLIDATION' ? value : undefined,
+                    },
+              )
+            }
+            className={cn(
+              'flex min-h-16 min-w-0 flex-col gap-0.5 border-b-2 px-3 py-2.5 text-left transition-colors hover:bg-muted/50 md:px-4',
+              tab === value
+                ? 'border-primary bg-muted/60'
+                : 'border-transparent',
+            )}
           >
             <span className="truncate text-xs text-muted-foreground">
               {label}
             </span>
             <span
-              className={`numeric text-xl font-semibold md:text-2xl ${tone}`}
+              className={cn('numeric text-xl font-semibold md:text-2xl', tone)}
             >
-              {value}
+              {n}
             </span>
-          </div>
+          </button>
         ))}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Segmented
-          label="Show"
-          className="w-full sm:w-64"
-          value={view}
-          onChange={(v) => set({ view: v === 'sessions' ? undefined : v })}
-          options={[
-            { value: 'sessions', label: 'Sessions' },
-            { value: 'souls', label: 'New believers' },
-          ]}
-        />
-        {view === 'sessions' && (
+      <FilterBar
+        active={active}
+        onOpen={() => setFiltering(true)}
+        onClearAll={() =>
+          set({
+            mine: undefined,
+            leader: undefined,
+            wonBy: undefined,
+            memberType: undefined,
+            lessons: undefined,
+          })
+        }
+      >
+        {view === 'souls' ? (
+          <ListSearch
+            value={search.q}
+            placeholder="Search new believers"
+            onChange={(q) => set({ q })}
+          />
+        ) : (
           <NativeSelect
-            className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]"
             size="lg"
+            className="w-full sm:w-56"
             value={range}
             onChange={(e) => set({ range: e.target.value as ReportRange })}
             aria-label="When"
@@ -136,111 +257,31 @@ function SoulWinningPage() {
             ))}
           </NativeSelect>
         )}
-        {data.everyone && data.leaders.length > 0 && (
-          <NativeSelect
-            className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]"
-            size="lg"
-            value={search.leader ?? ''}
-            onChange={(e) =>
-              set({ leader: e.target.value || undefined, wonBy: undefined })
-            }
-            aria-label="Network leader"
-          >
-            <NativeSelectOption value="">Every leader</NativeSelectOption>
-            {data.leaders.map((l) => (
-              <NativeSelectOption key={l.id} value={l.id}>
-                {l.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        )}
-        {view === 'sessions' && (
-          <NativeSelect
-            className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]"
-            size="lg"
-            value={search.type ?? ''}
-            onChange={(e) =>
-              set({
-                type: (e.target.value || undefined) as typeof search.type,
-              })
-            }
-            aria-label="Kind"
-          >
-            <NativeSelectOption value="">Both kinds</NativeSelectOption>
-            <NativeSelectOption value="SOUL_WINNING">
-              Soul winning
-            </NativeSelectOption>
-            <NativeSelectOption value="CONSOLIDATION">
-              Consolidation
-            </NativeSelectOption>
-          </NativeSelect>
-        )}
-        {view === 'souls' && (
-          <>
-            {data.winners.length > 0 && (
-              <NativeSelect
-                className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]"
-                size="lg"
-                value={search.wonBy ?? ''}
-                onChange={(e) => set({ wonBy: e.target.value || undefined })}
-                aria-label="Won by"
-              >
-                <NativeSelectOption value="">Won by anyone</NativeSelectOption>
-                {data.winners.map((w) => (
-                  <NativeSelectOption key={w.id} value={w.id}>
-                    {w.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            )}
-            <NativeSelect
-              className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]"
-              size="lg"
-              value={search.memberType?.[0] ?? ''}
-              onChange={(e) =>
-                set({
-                  memberType: e.target.value
-                    ? [e.target.value as keyof typeof MEMBER_TYPE]
-                    : undefined,
-                })
-              }
-              aria-label="Group"
-            >
-              <NativeSelectOption value="">Every group</NativeSelectOption>
-              {(
-                Object.keys(MEMBER_TYPE) as Array<keyof typeof MEMBER_TYPE>
-              ).map((k) => (
-                <NativeSelectOption key={k} value={k}>
-                  {MEMBER_TYPE[k]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <Segmented
-              label="Lessons"
-              className="w-full sm:w-80"
-              value={search.lessons ?? 'all'}
-              onChange={(v) => set({ lessons: v === 'all' ? undefined : v })}
-              options={[
-                { value: 'all', label: 'All lessons' },
-                { value: 'soul-winning', label: 'Soul winning' },
-                { value: 'consolidation', label: 'Consolidation' },
-              ]}
-            />
-          </>
-        )}
-        {data.everyone && data.myId && (
-          <Segmented
-            label="Whose"
-            className="w-48"
-            value={search.mine ? 'mine' : 'all'}
-            onChange={(v) => set({ mine: v === 'mine' ? true : undefined })}
-            options={[
-              { value: 'all', label: 'Everyone' },
-              { value: 'mine', label: 'Mine' },
-            ]}
-          />
-        )}
-      </div>
+      </FilterBar>
+      <SoulWinningFiltersDialog
+        open={filtering}
+        onOpenChange={setFiltering}
+        value={{
+          mine: search.mine,
+          leader: search.leader,
+          wonBy: search.wonBy,
+          memberType: search.memberType,
+          lessons: search.lessons,
+        }}
+        onApply={(f) =>
+          set({
+            mine: f.mine,
+            leader: f.leader,
+            wonBy: f.wonBy,
+            memberType: f.memberType,
+            lessons: f.lessons,
+          })
+        }
+        believers={view === 'souls'}
+        canChooseWhose={data.everyone && !!data.myId}
+        leaders={data.everyone ? data.leaders : []}
+        winners={data.winners}
+      />
 
       {view === 'sessions' ? (
         data.sessions.length === 0 ? (
@@ -250,62 +291,125 @@ function SoulWinningPage() {
             </Link>
           </Empty>
         ) : (
-          <Group>
-            {data.sessions.map((s) => (
-              <div
-                key={s.id}
-                className="flex min-h-15 min-w-0 items-center gap-3 px-3.5 py-2"
-              >
-                <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground uppercase">
-                  {shortDate(s.date)}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[15px] font-medium">
-                    {s.venue}
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {s.type === 'SOUL_WINNING'
-                      ? `${s.believers} won`
-                      : `${s.believers} followed up`}
-                    {s.lessonTitle ? ` · ${s.lessonTitle}` : ''}
-                    {s.leaderName ? ` · ${s.leaderName}` : ''}
-                  </span>
-                </span>
-                <Pill tone={s.type === 'SOUL_WINNING' ? 'covered' : 'men'}>
-                  {SOUL_WINNING_TYPE[s.type]}
-                </Pill>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Track the believers at ${s.venue}`}
-                  title="Track their lessons"
-                  onClick={() =>
-                    set({ view: 'souls', session: s.id, q: undefined })
-                  }
+          <>
+            {/* Phones: who won them, where and when, and how many. */}
+            <Group className="md:hidden">
+              {data.sessions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => track(s.id)}
+                  className="flex min-h-15 w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left hover:bg-muted/50"
                 >
-                  <ListChecks aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Delete session"
-                  onClick={() => setRemoving(s.id)}
-                >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </div>
-            ))}
-          </Group>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate text-[15px] font-medium">
+                      {s.assistantName ?? s.leaderName ?? '—'}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {s.venue.split(',')[0]} · {shortDate(s.date)}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[13px] font-medium text-covered">
+                    {s.believers} {conso ? 'consolidated' : 'won'}
+                  </span>
+                  <RowChevron />
+                </button>
+              ))}
+            </Group>
+            {/* Wide screens: v2's table. */}
+            <div className="overflow-x-auto rounded-xl border bg-card max-md:hidden dark:border-transparent">
+              <table className="w-full min-w-[52rem] border-collapse text-sm [&_th]:whitespace-nowrap">
+                <thead>
+                  <tr className="text-left text-xs text-muted-foreground">
+                    <th
+                      scope="col"
+                      className="w-10 px-3 py-2.5 text-center font-medium"
+                    >
+                      #
+                    </th>
+                    {data.everyone && (
+                      <th scope="col" className="px-3 py-2.5 font-medium">
+                        Network Leader
+                      </th>
+                    )}
+                    <th scope="col" className="px-3 py-2.5 font-medium">
+                      {conso ? 'Consolidated By' : 'Won By'}
+                    </th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">
+                      Lesson
+                    </th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">
+                      Date & Venue
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-2.5 font-medium whitespace-nowrap"
+                    >
+                      {conso ? '# Consolidated' : '# Won Souls'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.sessions.map((s, i) => (
+                    <tr
+                      key={s.id}
+                      onClick={() => track(s.id)}
+                      className="cursor-pointer border-t hover:bg-muted/40"
+                    >
+                      <td className="px-3 py-2.5 text-center text-muted-foreground">
+                        {(data.page - 1) * SOUL_PAGE + i + 1}
+                      </td>
+                      {data.everyone && (
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          {s.leaderName ?? '—'}
+                        </td>
+                      )}
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="flex flex-col">
+                          <span>{s.assistantName ?? s.leaderName ?? '—'}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {s.assistantName
+                              ? 'Assistant Leader'
+                              : 'Primary Leader'}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="max-w-64 px-3 py-2.5">
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate">
+                            {s.lessonTitle ?? '—'}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {s.seriesTitle ?? ''}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="max-w-64 px-3 py-2.5">
+                        <span className="flex min-w-0 flex-col">
+                          <span className="whitespace-nowrap">
+                            {dateTime(s.date)}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {s.venue}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <Pill>
+                          {s.believers} {conso ? 'consolidated' : 'won'}
+                        </Pill>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )
       ) : (
         <>
-          <ListSearch
-            value={search.q}
-            placeholder="Search new believers"
-            onChange={(q) => set({ q })}
-          />
           {search.session && (
-            <div className="flex min-w-0 items-center gap-2 border bg-card px-3 py-2 text-sm">
+            <div className="flex min-w-0 items-center gap-2 border bg-card px-3 py-2 text-sm rounded-xl">
               <ListChecks
                 aria-hidden="true"
                 className="size-4 shrink-0 text-muted-foreground"
@@ -313,6 +417,14 @@ function SoulWinningPage() {
               <span className="min-w-0 flex-1 truncate">
                 At {data.sessionName ?? 'one session'}
               </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive"
+                onClick={() => setRemoving(search.session ?? null)}
+              >
+                <Trash2 aria-hidden="true" /> Delete session
+              </Button>
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -341,7 +453,6 @@ function SoulWinningPage() {
                     onClick={() => setOpen(b.id)}
                     className="flex min-h-15 w-full min-w-0 items-center gap-3 px-3.5 py-2 text-left hover:bg-muted/50"
                   >
-                    <GenderBar gender={b.gender} />
                     <span className="flex min-w-0 flex-1 flex-col gap-1">
                       <span className="truncate text-[15px] font-medium">
                         {b.name}
@@ -368,35 +479,37 @@ function SoulWinningPage() {
                 ))}
               </Group>
               {/* Wide screens: v2's table, a column per lesson. */}
-              <div className="overflow-x-auto border bg-card max-lg:hidden dark:border-transparent">
-                <table className="w-full border-collapse text-sm">
+              <div className="overflow-x-auto border bg-card max-lg:hidden dark:border-transparent rounded-xl">
+                {/* Wider than the box when there are many lessons: it
+                    scrolls sideways instead of squeezing the columns. */}
+                <table className="w-full min-w-max border-collapse text-sm [&_th]:whitespace-nowrap">
                   <thead>
                     <tr className="text-left text-xs text-muted-foreground">
                       <th
                         scope="col"
-                        className="min-w-48 px-3 py-2.5 font-medium"
+                        className="min-w-48 px-3 py-2.5 font-medium whitespace-nowrap"
                       >
                         New believer
                       </th>
                       <th
                         scope="col"
-                        className="min-w-36 px-3 py-2.5 font-medium"
+                        className="min-w-36 px-3 py-2.5 font-medium whitespace-nowrap"
                       >
-                        Handled by
+                        Handled By
                       </th>
                       {data.lessons.map((l) => (
                         <th
                           key={l.id}
                           scope="col"
                           title={`${l.seriesTitle}: ${l.title}`}
-                          className="w-24 max-w-28 px-2 py-2.5 text-center text-[11px] leading-tight font-medium"
+                          className="w-28 max-w-28 px-2 py-2.5 text-center text-xs font-medium"
                         >
-                          <span className="line-clamp-2">{l.title}</span>
+                          <span className="block truncate">{l.title}</span>
                         </th>
                       ))}
                       <th
                         scope="col"
-                        className="px-3 py-2.5 text-right font-medium"
+                        className="w-16 px-3 py-2.5 text-right font-medium whitespace-nowrap"
                       >
                         Taken
                       </th>
@@ -430,7 +543,7 @@ function SoulWinningPage() {
                               </span>
                             </button>
                           </th>
-                          <td className="px-3 py-2 text-[13px]">
+                          <td className="px-3 py-2 text-[13px] whitespace-nowrap">
                             {b.handledByName ?? b.leaderName ?? '—'}
                           </td>
                           {data.lessons.map((l) => (
@@ -453,7 +566,7 @@ function SoulWinningPage() {
                               )}
                             </td>
                           ))}
-                          <td className="numeric px-3 py-2 text-right">
+                          <td className="numeric px-3 py-2 text-right whitespace-nowrap">
                             {b.taken.length}/{data.lessons.length}
                           </td>
                         </tr>
@@ -465,6 +578,9 @@ function SoulWinningPage() {
             </>
           )}
         </>
+      )}
+      {(view === 'souls' ? data.souls.length : data.sessions.length) > 0 && (
+        <Pager page={data.page} total={data.total} pageSize={SOUL_PAGE} />
       )}
       <BelieverSheet id={open} onClose={close} />
       <AlertDialog
@@ -486,8 +602,11 @@ function SoulWinningPage() {
                 try {
                   await deleteSoulWinning({ data: { id: removing! } })
                   toast.success('Session deleted')
+                  // Deleted from its own tracking view: back to the list.
+                  if (search.session === removing)
+                    set({ view: undefined, session: undefined })
+                  else await router.invalidate()
                   setRemoving(null)
-                  await router.invalidate()
                 } catch (error) {
                   toast.error(messageOf(error))
                 }
@@ -514,7 +633,9 @@ function LessonBar({ total, taken }: { total: number; taken: number }) {
           <span
             key={i}
             className={
-              i < taken ? 'flex-1 bg-covered' : 'flex-1 bg-foreground/12'
+              i < taken
+                ? 'flex-1 rounded-full bg-covered'
+                : 'flex-1 rounded-full bg-foreground/12'
             }
           />
         ))}

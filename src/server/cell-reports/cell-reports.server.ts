@@ -7,6 +7,7 @@ import {
   gte,
   inArray,
   lt,
+  max,
   or,
   sql,
 } from 'drizzle-orm'
@@ -67,6 +68,20 @@ export function rangeBounds(range: ReportRange): [Date, Date] | null {
       return [manilaDayStart(month), manilaDayStart(nextMonth(month))]
     case 'last_month':
       return [manilaDayStart(prevMonth(month)), manilaDayStart(month)]
+    case 'year_to_date': {
+      const year = today.slice(0, 4)
+      return [
+        manilaDayStart(`${year}-01-01`),
+        manilaDayStart(addDays(today, 1)),
+      ]
+    }
+    case 'last_year': {
+      const year = Number(today.slice(0, 4))
+      return [
+        manilaDayStart(`${year - 1}-01-01`),
+        manilaDayStart(`${year}-01-01`),
+      ]
+    }
     default:
       return null
   }
@@ -87,6 +102,7 @@ export function reportsWhere(s: ReportsSearch, myId: string | null) {
         : sql`false`,
     )
   if (s.leader) parts.push(eq(cellReports.leaderId, s.leader))
+  if (s.assistant) parts.push(eq(cellReports.assistantId, s.assistant))
   if (s.type) parts.push(eq(cellReports.type, s.type))
   return and(...parts)
 }
@@ -116,8 +132,11 @@ export async function listReports(
       lessonTitle: sql<
         string | null
       >`coalesce(${lessons.title}, ${cellReports.lessonTitle})`,
+      // v2 tagged a lesson as a GCC Lesson or a Custom one.
+      customLesson: sql<boolean>`${cellReports.lessonId} is null`,
       leaderId: cellReports.leaderId,
       leaderName: leader.name,
+      assistantId: cellReports.assistantId,
       assistantName: assistant.name,
       attendees: sql<number>`coalesce(${attendeeCount.n}, 0)`.mapWith(Number),
     })
@@ -219,6 +238,9 @@ export async function attendeeChoices(opts: {
       gender: disciples.gender,
       cellStatus: disciples.cellStatus,
       isMyPrimary: disciples.isMyPrimary,
+      isPrimary: disciples.isPrimary,
+      // Who handles them: picking an assistant ticks their disciples.
+      handledById: disciples.handledById,
     })
     .from(disciples)
     .where(
@@ -227,16 +249,31 @@ export async function attendeeChoices(opts: {
     .orderBy(asc(disciples.name))
 }
 
-export async function lessonChoices() {
+/** The lessons a report can pick. `seriesIds`: only these series (a
+ * disciple portal's choice); null or left out is every series. */
+export async function lessonChoices(
+  opts: { seriesIds?: ReadonlyArray<string> | null } = {},
+) {
   return db
     .select({
       id: lessons.id,
       title: lessons.title,
       seriesId: lessonSeries.id,
       seriesTitle: lessonSeries.title,
+      scriptureReferences: lessons.scriptureReferences,
+      // The pickers sort by date added, newest first (as in v2).
+      addedAt: sql<string>`to_char(${lessons.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.MS')`,
+      seriesAddedAt: sql<string>`to_char(${lessonSeries.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.MS')`,
     })
     .from(lessons)
     .innerJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
+    .where(
+      opts.seriesIds
+        ? opts.seriesIds.length
+          ? inArray(lessonSeries.id, [...opts.seriesIds])
+          : sql`false`
+        : undefined,
+    )
     .orderBy(
       asc(lessonSeries.title),
       asc(lessons.createdAt),
@@ -381,4 +418,39 @@ export async function replaceReport(
     }
     await addAttendees(tx, id, added)
   })
+}
+
+/** Primary leaders with no cell report this week (Manila), longest
+ * without one first, with their last report. `only` narrows it to one
+ * leader (a leader sees only themselves, as on Home). */
+export async function notReportedThisWeek(only?: string) {
+  const [from] = rangeBounds('this_week')!
+  const rows = await db
+    .select({
+      id: leader.id,
+      name: leader.name,
+      last: max(cellReports.date),
+    })
+    .from(leader)
+    .leftJoin(cellReports, eq(cellReports.leaderId, leader.id))
+    .where(
+      and(
+        eq(leader.isPrimary, true),
+        eq(leader.isActive, true),
+        eq(leader.isDeleted, false),
+        only ? eq(leader.id, only) : undefined,
+      ),
+    )
+    .groupBy(leader.id, leader.name)
+  return rows
+    .filter((l) => !l.last || new Date(l.last) < from)
+    .map((l) => ({
+      id: l.id,
+      name: l.name,
+      last: l.last ? new Date(l.last).toISOString() : null,
+      days: l.last
+        ? Math.floor((Date.now() - new Date(l.last).getTime()) / 86_400_000)
+        : null,
+    }))
+    .sort((a, b) => (b.days ?? 9999) - (a.days ?? 9999))
 }

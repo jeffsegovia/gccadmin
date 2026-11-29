@@ -1,8 +1,14 @@
 import { createServerFn } from '@tanstack/react-start'
-import { eq } from 'drizzle-orm'
+import { asc, eq, inArray, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 import { db } from '@/db'
-import { cellReports } from '@/db/schema'
+import {
+  cellReportAttendeeSnapshots,
+  cellReports,
+  disciples,
+  lessons,
+} from '@/db/schema'
 import {
   AccessError,
   requireAccess,
@@ -16,6 +22,7 @@ import {
   insertReport,
   lessonChoices,
   listReports,
+  notReportedThisWeek,
   replaceReport,
   suggestedLesson,
 } from './cell-reports.server'
@@ -27,13 +34,33 @@ export const getReportsPage = createServerFn({ method: 'GET' })
   .validator(listReportsSchema)
   .handler(async ({ data }) => {
     const access = await requireAccess()
-    const [list, leaders] = await Promise.all([
-      listReports(data, access.disciple?.id ?? null),
+    const me = access.disciple?.id ?? null
+    // Who hasn't reported makes sense only for this week, across both
+    // kinds of cell group; a leader sees only themselves (as on Home).
+    const askNotReported =
+      (data.range ?? 'this_week') === 'this_week' &&
+      !data.type &&
+      !data.assistant
+    const only = seesEveryone(access)
+      ? data.mine
+        ? me
+        : (data.leader ?? null)
+      : !me || (data.leader && data.leader !== me)
+        ? ''
+        : me
+    const [list, leaders, notReported] = await Promise.all([
+      listReports(data, me),
       seesEveryone(access) ? listLeaders() : Promise.resolve([]),
+      askNotReported && only !== ''
+        ? notReportedThisWeek(only ?? undefined)
+        : Promise.resolve(null),
     ])
     return {
       ...list,
       leaders,
+      notReported,
+      // Reminders are an admin's, as on Home.
+      canRemind: access.isAdmin,
       canFilterLeader: seesEveryone(access),
       myId: access.disciple?.id ?? null,
     }
@@ -127,4 +154,58 @@ export const deleteReport = createServerFn({ method: 'POST' })
     if (!access.isAdmin && found.report.leaderId !== access.disciple?.id)
       throw new AccessError('Only its leader can delete this report.')
     await db.delete(cellReports).where(eq(cellReports.id, data.id))
+  })
+
+/** Everything v2's PDF page shows, for each report asked for: who led and
+ * handled it, the lesson and its scripture, and the attendees as they
+ * were that day (the snapshots), oldest report first. */
+export const getReportsForPdf = createServerFn({ method: 'GET' })
+  .validator(z.object({ ids: z.array(z.string()).min(1).max(500) }))
+  .handler(async ({ data }) => {
+    await requireAccess()
+    const leader = alias(disciples, 'pdf_leader')
+    const assistant = alias(disciples, 'pdf_assistant')
+    const [reports, people] = await Promise.all([
+      db
+        .select({
+          id: cellReports.id,
+          type: cellReports.type,
+          date: cellReports.date,
+          createdAt: cellReports.createdAt,
+          venue: cellReports.venue,
+          leaderName: leader.name,
+          assistantName: assistant.name,
+          lessonTitle: sql<
+            string | null
+          >`coalesce(${lessons.title}, ${cellReports.lessonTitle})`,
+          customLesson: sql<boolean>`${cellReports.lessonId} is null`,
+          lessonScripture: lessons.scriptureReferences,
+          scripture: cellReports.scriptureReferences,
+        })
+        .from(cellReports)
+        .leftJoin(lessons, eq(lessons.id, cellReports.lessonId))
+        .leftJoin(leader, eq(leader.id, cellReports.leaderId))
+        .leftJoin(assistant, eq(assistant.id, cellReports.assistantId))
+        .where(inArray(cellReports.id, data.ids))
+        .orderBy(asc(cellReports.date)),
+      db
+        .select({
+          reportId: cellReportAttendeeSnapshots.cellReportId,
+          name: cellReportAttendeeSnapshots.name,
+          status: cellReportAttendeeSnapshots.status,
+          churchStatus: cellReportAttendeeSnapshots.churchStatus,
+        })
+        .from(cellReportAttendeeSnapshots)
+        .where(inArray(cellReportAttendeeSnapshots.cellReportId, data.ids))
+        .orderBy(asc(cellReportAttendeeSnapshots.name)),
+    ])
+    return reports.map((r) => ({
+      ...r,
+      date: r.date.toISOString(),
+      createdAt: r.createdAt.toISOString(),
+      scripture: r.customLesson
+        ? (r.scripture ?? [])
+        : (r.lessonScripture ?? r.scripture ?? []),
+      attendees: people.filter((p) => p.reportId === r.id),
+    }))
   })

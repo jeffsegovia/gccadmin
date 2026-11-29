@@ -1,20 +1,23 @@
+import { useState } from 'react'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
-  ChevronLeft,
-  ChevronRight,
+  CircleAlert,
   ClipboardList,
   FileDown,
   Plus,
+  UsersRound,
 } from 'lucide-react'
-import { toast } from 'sonner'
-import { cn } from 'cn'
-import { Empty, Page } from '@/components/shell/page'
-import { ReportsTabs } from '@/components/reports-tabs'
-import { PersonCombobox } from '@/components/person-combobox'
+import { Empty, Page, Section } from '@/components/shell/page'
+import { RemindButton } from '@/components/remind-button'
 import { Pill } from '@/components/status-pill'
+import { ReportsTabs } from '@/components/reports-tabs'
+import { FilterBar } from '@/components/filter-bar'
+import { ReportFiltersDialog } from '@/components/cell-reports/filters-dialog'
+import { ReportsTable } from '@/components/cell-reports/reports-table'
+import { Pager } from '@/components/pager'
+import { ReportRow as ReportItem } from '@/components/cell-reports/report-row'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Group } from '@/components/ui/list'
-import { Segmented } from '@/components/ui/segmented'
+import { Group, StatStrip } from '@/components/ui/list'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   RANGE_LABEL,
@@ -22,14 +25,13 @@ import {
   listReportsSchema,
 } from '@/lib/cell-reports/schema'
 import type { ReportRange } from '@/lib/cell-reports/schema'
-import { reportsPdf } from '@/lib/cell-reports/pdf'
-import { CELL_TYPE, plural } from '@/lib/labels'
 import { manilaDay, shortDate, shortDay, weekStart } from '@/lib/dates'
-import { messageOf } from '@/lib/errors'
 import {
   exportReports,
+  getReportsForPdf,
   getReportsPage,
 } from '@/server/cell-reports/cell-reports.functions'
+import { PdfPreview } from '@/components/cell-reports/pdf-preview'
 import type { ReportRow } from '@/server/cell-reports/cell-reports.server'
 
 export const Route = createFileRoute('/_app/reports/')({
@@ -40,25 +42,18 @@ export const Route = createFileRoute('/_app/reports/')({
   component: ReportsPage,
 })
 
-function typeTone(t: ReportRow['type']) {
-  return t === 'SOULWINNING'
-    ? 'covered'
-    : t === 'DISCIPLESHIP'
-      ? 'primary'
-      : 'neutral'
-}
-
 function ReportsPage() {
   const data = Route.useLoaderData()
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const range: ReportRange = search.range ?? 'this_week'
+  const [pdf, setPdf] = useState(false)
+  const [filtering, setFiltering] = useState(false)
   const set = (next: Partial<typeof search>) =>
     void navigate({
       search: (prev) => ({ ...prev, ...next, page: undefined }),
       replace: true,
     })
-  const pages = Math.max(1, Math.ceil(data.total / data.pageSize))
 
   // Grouped by week (Monday first), newest first.
   const groups = new Map<string, Array<ReportRow>>()
@@ -71,44 +66,83 @@ function ReportsPage() {
     <Page
       wide
       title="Cell reports"
-      description={`${RANGE_LABEL[range]} · ${plural(data.total, 'report')} · ${plural(data.attendances, 'attendance')}`}
+      description={RANGE_LABEL[range]}
       action={
         <>
           <Button
             variant="secondary"
             size="lg"
-            onClick={async () => {
-              try {
-                const rows = await exportReports({
-                  data: { ...search, page: undefined },
-                })
-                reportsPdf(
-                  `GCC cell reports, ${RANGE_LABEL[range].toLowerCase()}`,
-                  rows,
-                )
-              } catch (error) {
-                toast.error(messageOf(error))
-              }
-            }}
+            disabled={data.total === 0}
+            onClick={() => setPdf(true)}
           >
-            <FileDown aria-hidden="true" /> PDF
+            <FileDown aria-hidden="true" />
+            <span className="max-md:sr-only">View PDF</span>
           </Button>
-          <Link
-            to="/reports/new"
-            className={buttonVariants({
-              size: 'lg',
-              className: 'max-md:hidden',
-            })}
-          >
-            <Plus aria-hidden="true" /> New report
+          <Link to="/reports/new" className={buttonVariants({ size: 'lg' })}>
+            <Plus aria-hidden="true" /> New
+            <span className="max-md:hidden">report</span>
           </Link>
         </>
       }
     >
       <ReportsTabs on="cell" />
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <FilterBar
+        active={[
+          ...(search.type
+            ? [
+                {
+                  key: 'type',
+                  label:
+                    search.type === 'OPEN'
+                      ? 'Open Cell'
+                      : search.type === 'DISCIPLESHIP'
+                        ? 'Discipleship'
+                        : 'Soul winning',
+                  clear: () => set({ type: undefined }),
+                },
+              ]
+            : []),
+          ...(search.mine
+            ? [
+                {
+                  key: 'mine',
+                  label: 'Mine',
+                  clear: () => set({ mine: undefined }),
+                },
+              ]
+            : []),
+          ...(search.leader
+            ? [
+                {
+                  key: 'leader',
+                  label: `Leader: ${data.leaders.find((l) => l.id === search.leader)?.name ?? 'Someone'}`,
+                  clear: () => set({ leader: undefined }),
+                },
+              ]
+            : []),
+          ...(search.assistant
+            ? [
+                {
+                  key: 'assistant',
+                  label: `Led by ${data.rows.find((r) => r.assistantId === search.assistant)?.assistantName ?? 'a disciple'}`,
+                  clear: () => set({ assistant: undefined }),
+                },
+              ]
+            : []),
+        ]}
+        onOpen={() => setFiltering(true)}
+        onClearAll={() =>
+          set({
+            mine: undefined,
+            leader: undefined,
+            assistant: undefined,
+            type: undefined,
+          })
+        }
+      >
         <NativeSelect
           size="lg"
+          className="w-full sm:w-56"
           value={range}
           onChange={(e) => set({ range: e.target.value as ReportRange })}
           aria-label="When"
@@ -119,137 +153,134 @@ function ReportsPage() {
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <NativeSelect
-          size="lg"
-          value={search.type ?? ''}
-          onChange={(e) =>
-            set({ type: (e.target.value || undefined) as never })
-          }
-          aria-label="Type"
-        >
-          <NativeSelectOption value="">All types</NativeSelectOption>
-          {(['OPEN', 'DISCIPLESHIP', 'SOULWINNING'] as const).map((t) => (
-            <NativeSelectOption key={t} value={t}>
-              {CELL_TYPE[t]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        {data.myId && (
-          <Segmented
-            label="Whose"
-            className="w-48"
-            value={search.mine ? 'mine' : 'all'}
-            onChange={(v) => set({ mine: v === 'mine' ? true : undefined })}
-            options={[
-              { value: 'all', label: 'Everyone' },
-              { value: 'mine', label: 'Mine' },
-            ]}
-          />
-        )}
-        {data.canFilterLeader && (
-          <div className="w-full sm:w-64">
-            <PersonCombobox
-              aria-label="Leader"
-              people={data.leaders}
-              value={search.leader ?? ''}
-              onChange={(leader) => set({ leader: leader || undefined })}
-              noneLabel="Every leader"
-              placeholder="Every leader"
-            />
-          </div>
-        )}
-      </div>
+      </FilterBar>
+      <ReportFiltersDialog
+        open={filtering}
+        onOpenChange={setFiltering}
+        value={{
+          mine: search.mine,
+          leader: search.leader,
+          type: search.type === 'SOULWINNING' ? undefined : search.type,
+        }}
+        onApply={(f) => set({ mine: f.mine, leader: f.leader, type: f.type })}
+        canChooseWhose={!!data.myId}
+        leaders={data.canFilterLeader ? data.leaders : []}
+      />
+
+      {/* The period at a glance, as in the redesign. */}
+      <StatStrip
+        items={[
+          { label: 'Reports', value: data.total, icon: ClipboardList },
+          { label: 'Attended', value: data.attendances, icon: UsersRound },
+          ...(data.notReported
+            ? [
+                {
+                  label: 'Not reported',
+                  value: data.notReported.length,
+                  icon: CircleAlert,
+                  tone: data.notReported.length
+                    ? ('caution' as const)
+                    : undefined,
+                },
+              ]
+            : []),
+        ]}
+      />
 
       {data.rows.length === 0 ? (
         <Empty icon={ClipboardList} title="No reports in this range.">
-          <Link to="/reports/new" className={buttonVariants()}>
-            <Plus aria-hidden="true" /> New report
-          </Link>
+          {range !== 'all' || search.mine || search.leader || search.type ? (
+            <Button
+              variant="secondary"
+              onClick={() =>
+                set({
+                  range: 'all',
+                  mine: undefined,
+                  leader: undefined,
+                  assistant: undefined,
+                  type: undefined,
+                })
+              }
+            >
+              Show all reports
+            </Button>
+          ) : (
+            <Link to="/reports/new" className={buttonVariants()}>
+              <Plus aria-hidden="true" /> New report
+            </Link>
+          )}
         </Empty>
       ) : (
-        [...groups.entries()].map(([label, rows]) => (
-          <section key={label} className="flex min-w-0 flex-col gap-2">
-            <h2 className="px-0.5 font-mono text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-              {label} · {rows.length}
-            </h2>
-            <Group>
-              {rows.map((r) => (
-                <Link
-                  key={r.id}
-                  to="/reports/$reportId"
-                  params={{ reportId: r.id }}
-                  className="grid min-h-14 min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2 hover:bg-muted/50 md:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1.2fr)_7rem_3rem]"
-                >
-                  <span className="font-mono text-xs text-muted-foreground uppercase">
-                    {shortDate(r.date)}
-                  </span>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-medium">
-                      {r.leaderName ?? '—'}
-                    </span>
-                    <span className="truncate text-xs text-muted-foreground md:hidden">
-                      {r.lessonTitle ?? 'No lesson'}
-                    </span>
-                    {r.assistantName && (
-                      <span className="truncate text-xs text-muted-foreground max-md:hidden">
-                        with {r.assistantName}
-                      </span>
-                    )}
-                  </span>
-                  <span className="truncate text-foreground/85 max-md:hidden">
-                    {r.lessonTitle ?? '—'}
-                  </span>
-                  <span className="max-md:hidden">
-                    <Pill tone={typeTone(r.type)}>{CELL_TYPE[r.type]}</Pill>
-                  </span>
-                  <span className={cn('numeric text-right text-sm')}>
-                    {r.attendees}
-                    <span className="sr-only"> came</span>
-                  </span>
-                </Link>
-              ))}
-            </Group>
-          </section>
-        ))
-      )}
-      {pages > 1 && (
-        <div className="flex items-center justify-between text-[13px] text-muted-foreground">
-          <span>
-            Page {data.page} of {pages}
-          </span>
-          <div className="flex gap-1.5">
-            <Link
-              to="."
-              search={(p) => ({
-                ...p,
-                page: data.page > 2 ? data.page - 1 : undefined,
-              })}
-              aria-label="Previous page"
-              className={buttonVariants({
-                variant: 'secondary',
-                size: 'icon-lg',
-                className:
-                  data.page <= 1 ? 'pointer-events-none opacity-40' : '',
-              })}
+        <>
+          {/* Phones: a list a week at a time. */}
+          {[...groups.entries()].map(([label, rows]) => (
+            <section
+              key={label}
+              className="flex min-w-0 flex-col gap-2 md:hidden"
             >
-              <ChevronLeft aria-hidden="true" />
-            </Link>
-            <Link
-              to="."
-              search={(p) => ({ ...p, page: data.page + 1 })}
-              aria-label="Next page"
-              className={buttonVariants({
-                variant: 'secondary',
-                size: 'icon-lg',
-                className:
-                  data.page >= pages ? 'pointer-events-none opacity-40' : '',
-              })}
-            >
-              <ChevronRight aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
+              <h2 className="px-0.5 text-[13px] font-medium text-muted-foreground">
+                {label} · {rows.length}
+              </h2>
+              <Group>
+                {rows.map((r) => (
+                  <ReportItem key={r.id} r={r} />
+                ))}
+              </Group>
+            </section>
+          ))}
+          {/* Wide screens: one table. */}
+          <ReportsTable groups={[...groups.entries()]} />
+        </>
       )}
+      <Pager page={data.page} total={data.total} pageSize={data.pageSize} />
+      {data.notReported && data.notReported.length > 0 && (
+        <Section
+          title={`Not reported yet · ${data.notReported.length}`}
+          action={
+            data.canRemind ? (
+              <RemindButton leaderIds={data.notReported.map((l) => l.id)} />
+            ) : undefined
+          }
+        >
+          <Group>
+            {data.notReported.map((l) => (
+              <div
+                key={l.id}
+                className="flex min-h-12 min-w-0 items-center gap-3 px-3.5 py-2"
+              >
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium">{l.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {l.last
+                      ? `Last report ${shortDate(l.last)}`
+                      : 'No reports yet'}
+                  </span>
+                </span>
+                {l.days !== null && (
+                  <Pill tone={l.days > 14 ? 'short' : 'caution'}>
+                    {l.days} days
+                  </Pill>
+                )}
+              </div>
+            ))}
+          </Group>
+        </Section>
+      )}
+      <PdfPreview
+        open={pdf}
+        onOpenChange={setPdf}
+        title="Cell Reports"
+        description={RANGE_LABEL[range]}
+        filename={`gcc-cell-reports-${range}.pdf`}
+        load={async () => {
+          const rows = await exportReports({
+            data: { ...search, page: undefined },
+          })
+          return rows.length
+            ? getReportsForPdf({ data: { ids: rows.map((r) => r.id) } })
+            : []
+        }}
+      />
     </Page>
   )
 }

@@ -8,6 +8,8 @@ import {
 import {
   Check,
   ChevronLeft,
+  ChevronRight,
+  CircleX,
   CloudOff,
   Ellipsis,
   LoaderCircle,
@@ -26,8 +28,23 @@ import { GuestDialog } from '@/components/attendance/guest-dialog'
 import { ServiceDialog } from '@/components/attendance/service-dialog'
 import { useAttendanceSync } from '@/components/attendance/use-attendance-sync'
 import type { SyncStatus } from '@/components/attendance/use-attendance-sync'
-import { GenderBar, Pill } from '@/components/status-pill'
+import { Pill } from '@/components/status-pill'
 import { Segmented } from '@/components/ui/segmented'
+import {
+  Group,
+  Row,
+  RowChevron,
+  RowText,
+  Tile,
+  rowClass,
+} from '@/components/ui/list'
+import {
+  ResponsiveDialog,
+  ResponsiveDialogContent,
+  ResponsiveDialogDescription,
+  ResponsiveDialogHeader,
+  ResponsiveDialogTitle,
+} from '@/components/responsive-dialog'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -50,7 +67,7 @@ import { load } from '@/lib/attendance/outbox'
 import type { GuestInput } from '@/lib/attendance/schema'
 import { dateToDay, longDay, shortDay } from '@/lib/dates'
 import { isNetworkError, messageOf } from '@/lib/errors'
-import { MEMBER_TYPE } from '@/lib/labels'
+import { MEMBER_TYPE, plural } from '@/lib/labels'
 import {
   deleteService,
   getSheet,
@@ -85,8 +102,6 @@ export const Route = createFileRoute('/_focus/attendance/$attendanceId')({
   component: SheetPage,
 })
 
-type Filter = 'all' | 'men' | 'women' | 'unmarked'
-
 function StatusBadge({
   status,
   waiting,
@@ -100,7 +115,7 @@ function StatusBadge({
     SyncStatus,
     {
       label: string
-      tone: 'covered' | 'caution' | 'short'
+      tone: 'covered' | 'caution' | 'short' | 'neutral'
       icon: React.ReactNode
     }
   > = {
@@ -131,7 +146,7 @@ function StatusBadge({
     },
     locked: {
       label: 'Closed',
-      tone: 'short',
+      tone: 'neutral',
       icon: <Lock className="size-3.5" />,
     },
   }
@@ -142,10 +157,12 @@ function StatusBadge({
       onClick={onRetry}
       aria-live="polite"
       className={cn(
-        'inline-flex h-8 max-w-[45vw] shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium',
-        s.tone === 'covered' && 'bg-covered/15 text-covered',
-        s.tone === 'caution' && 'bg-caution/15 text-caution',
-        s.tone === 'short' && 'bg-short/15 text-short',
+        // A small word in the top bar, not a block (the redesign).
+        'inline-flex h-8 max-w-[45vw] shrink-0 items-center gap-1 px-1.5 text-xs font-medium',
+        s.tone === 'covered' && 'text-covered',
+        s.tone === 'caution' && 'text-caution',
+        s.tone === 'short' && 'text-short',
+        s.tone === 'neutral' && 'text-muted-foreground',
       )}
     >
       <span aria-hidden="true">{s.icon}</span>
@@ -158,23 +175,23 @@ function Mark({
   on,
   name,
   sub,
-  gender,
   disabled,
   onToggle,
+  badge,
   end,
 }: {
   on: boolean
   name: string
   sub?: string
-  gender: 'MALE' | 'FEMALE'
   disabled?: boolean
   onToggle: () => void
+  badge?: React.ReactNode
   end?: React.ReactNode
 }) {
   return (
     <div
       className={cn(
-        'flex min-h-14 min-w-0 items-center transition-colors',
+        'flex min-h-13 min-w-0 items-stretch transition-colors',
         on && 'bg-covered/8',
       )}
     >
@@ -184,9 +201,8 @@ function Mark({
         aria-checked={on}
         disabled={disabled}
         onClick={onToggle}
-        className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-1.5 pr-2 pl-3.5 text-left disabled:cursor-not-allowed"
+        className="flex min-h-13 min-w-0 flex-1 items-center gap-3 py-1.5 pr-3.5 pl-3.5 text-left disabled:cursor-not-allowed"
       >
-        <GenderBar gender={gender} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span
             className={cn(
@@ -202,6 +218,7 @@ function Mark({
             </span>
           )}
         </span>
+        {badge}
         <CheckMark on={on} />
       </button>
       {end}
@@ -218,13 +235,27 @@ function SheetPage() {
   const sync = useAttendanceSync(sheet, refresh)
   const locked = service.isLocked || sync.status === 'locked'
 
-  const [tab, setTab] = useState<'members' | 'guests'>('members')
-  const [filter, setFilter] = useState<Filter>('all')
+  // v2's views of the sheet.
+  const [tab, setTab] = useState<'leaders' | 'male' | 'female' | 'guests'>(
+    'leaders',
+  )
+  const [unmarkedOnly, setUnmarkedOnly] = useState(false)
   const [query, setQuery] = useState('')
   const [addingGuest, setAddingGuest] = useState(false)
   const [editingGuest, setEditingGuest] = useState<GuestInput | null>(null)
   const [editingService, setEditingService] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [byType, setByType] = useState(false)
+  const [acting, setActing] = useState<{
+    id: string
+    name: string
+    sub: string
+    on: boolean
+    visit?: number
+    canMakeDisciple: boolean
+    editable?: GuestInput
+  } | null>(null)
 
   const label = `${service.title}, ${shortDay(service.date)}`
 
@@ -233,9 +264,9 @@ function SheetPage() {
     const q = query.trim().toLowerCase()
     const keep = (m: Sheet['members'][number]) => {
       if (q && !m.name.toLowerCase().includes(q)) return false
-      if (filter === 'men') return m.gender === 'MALE'
-      if (filter === 'women') return m.gender === 'FEMALE'
-      if (filter === 'unmarked') return !sync.present('member', m.id)
+      if (!q && tab === 'male' && m.gender !== 'MALE') return false
+      if (!q && tab === 'female' && m.gender !== 'FEMALE') return false
+      if (unmarkedOnly) return !sync.present('member', m.id)
       return true
     }
     const leaders = sheet.members.filter((m) => m.isPrimary)
@@ -253,12 +284,39 @@ function SheetPage() {
       entry.people.push(m)
       byLeader.set(key, entry)
     }
-    const all = [
-      { key: 'leaders', name: 'Primary leaders', people: leaders },
-      ...[...byLeader.entries()]
-        .map(([key, v]) => ({ key, ...v }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    ]
+    // Leaders: the primary leaders, men then women (v2's Leaders view).
+    // Male and Female: everyone else by network, with each subtotal.
+    // A search looks at everyone, whatever the tab, so a name is found
+    // without knowing whether they're a leader, a man or a woman.
+    const all = q
+      ? [
+          { key: 'leaders', name: 'Leaders', people: leaders },
+          ...[...byLeader.entries()]
+            .map(([key, v]) => ({ key, ...v }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+        ]
+      : tab === 'leaders'
+        ? [
+            {
+              key: 'men',
+              name: 'Male leaders',
+              people: leaders.filter((m) => m.gender === 'MALE'),
+            },
+            {
+              key: 'women',
+              name: 'Female leaders',
+              people: leaders.filter((m) => m.gender === 'FEMALE'),
+            },
+          ]
+        : [...byLeader.entries()]
+            .map(([key, v]) => ({
+              key,
+              ...v,
+              people: v.people.filter((m) =>
+                tab === 'male' ? m.gender === 'MALE' : m.gender === 'FEMALE',
+              ),
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name))
     return all
       .map((g) => ({
         ...g,
@@ -267,7 +325,7 @@ function SheetPage() {
         shown: g.people.filter(keep),
       }))
       .filter((g) => g.shown.length > 0)
-  }, [sheet, query, filter, sync])
+  }, [sheet, query, tab, unmarkedOnly, sync])
 
   const presentMembers = sheet.members.filter((m) =>
     sync.present('member', m.id),
@@ -370,56 +428,111 @@ function SheetPage() {
           ? '3rd visit'
           : `${n}th visit`
 
+  const q = query.trim().toLowerCase()
+  const searching = q.length > 0
+  const newToday = guestsHere.filter((g) => g.visit === 1)
+  const backToday = guestsHere.filter((g) => g.visit > 1)
+  const marked = groups.reduce((n, g) => n + g.here, 0)
+  const listed = groups.reduce((n, g) => n + g.total, 0)
+
+  // One row per guest: the row marks them; ⋯ opens what else there is
+  // (as in Osamu: a row opens a sheet, never buttons on the row).
+  const guestRow = (g: {
+    id: string
+    name: string
+    sub: string
+    on: boolean
+    visit?: number
+    visits?: number
+    editable?: GuestInput
+  }) => {
+    const canMakeDisciple = (g.visits ?? g.visit ?? 0) >= 3
+    const hasMore = !locked && (!!g.editable || canMakeDisciple || g.on)
+    return (
+      <Mark
+        key={g.id}
+        on={g.on}
+        name={g.name}
+        sub={g.sub}
+        disabled={locked}
+        onToggle={() => sync.toggle('guest', g.id)}
+        badge={
+          g.visit ? (
+            <Pill tone={g.visit === 1 ? 'caution' : 'neutral'}>
+              {visitLabel(g.visit)}
+            </Pill>
+          ) : undefined
+        }
+        end={
+          hasMore ? (
+            <button
+              type="button"
+              aria-label={`${g.name}: more`}
+              onClick={() =>
+                setActing({
+                  id: g.id,
+                  name: g.name,
+                  sub: g.sub,
+                  on: g.on,
+                  visit: g.visit,
+                  canMakeDisciple,
+                  editable: g.editable,
+                })
+              }
+              className="grid w-11 shrink-0 self-stretch place-items-center border-l text-muted-foreground hover:text-foreground"
+            >
+              <Ellipsis aria-hidden="true" className="size-[18px]" />
+            </button>
+          ) : undefined
+        }
+      />
+    )
+  }
+
   const membersPanel = (
     <section aria-label="Members" className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap gap-1.5">
-        {(
-          [
-            ['all', 'All'],
-            ['men', 'Men'],
-            ['women', 'Women'],
-            ['unmarked', 'Not marked'],
-          ] as const
-        ).map(([value, text]) => (
+      {!searching && (
+        <div className="flex min-w-0 items-center justify-between gap-3">
           <button
-            key={value}
             type="button"
-            aria-pressed={filter === value}
-            onClick={() => setFilter(value)}
+            aria-pressed={unmarkedOnly}
+            onClick={() => setUnmarkedOnly(!unmarkedOnly)}
             className={cn(
-              'h-8 border px-3 text-[13px] font-medium',
-              filter === value
+              'h-8 w-fit rounded-lg border px-3 text-[13px] font-medium',
+              unmarkedOnly
                 ? 'border-primary/50 bg-primary/15 text-primary'
                 : 'border-border hover:bg-muted',
             )}
           >
-            {text}
+            Not marked only
           </button>
-        ))}
-      </div>
-      {groups.length === 0 && (
+          <span className="numeric text-xs text-muted-foreground">
+            {marked} of {listed} marked
+          </span>
+        </div>
+      )}
+      {groups.length === 0 && !searching && (
         <p className="px-1 py-6 text-center text-sm text-muted-foreground">
-          {query ? 'Nobody by that name.' : 'Everyone here is marked.'}
+          Everyone here is marked.
         </p>
       )}
       {groups.map((g) => (
         <div key={g.key} className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex min-w-0 items-baseline justify-between gap-3 px-0.5">
+          <div className="flex min-w-0 items-baseline justify-between gap-3 px-1">
             <h3 className="min-w-0 truncate text-[13px] font-medium text-muted-foreground">
               {g.name}
             </h3>
-            <span className="shrink-0 text-xs text-muted-foreground numeric">
+            <span className="numeric shrink-0 text-xs text-muted-foreground">
               {g.here} of {g.total}
             </span>
           </div>
-          <div className="flex flex-col border bg-card dark:border-transparent [&>*+*]:border-t">
+          <div className="flex flex-col overflow-hidden rounded-xl border bg-card dark:border-transparent [&>*+*]:border-t">
             {g.shown.map((m) => (
               <Mark
                 key={m.id}
                 on={sync.present('member', m.id)}
                 name={m.name}
                 sub={MEMBER_TYPE[m.memberType]}
-                gender={m.gender}
                 disabled={locked}
                 onToggle={() => sync.toggle('member', m.id)}
               />
@@ -430,118 +543,146 @@ function SheetPage() {
     </section>
   )
 
+  const guestList = (
+    title: string,
+    rows: Array<Parameters<typeof guestRow>[0]>,
+    empty: string,
+    note?: string,
+  ) => (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-3 px-1">
+        <h3 className="min-w-0 truncate text-[13px] font-medium text-muted-foreground">
+          {title}
+        </h3>
+        {note && (
+          <span className="shrink-0 text-xs text-muted-foreground">{note}</span>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <p className="rounded-xl border border-dashed px-4 py-5 text-center text-sm text-muted-foreground">
+          {empty}
+        </p>
+      ) : (
+        <div className="flex flex-col overflow-hidden rounded-xl border bg-card dark:border-transparent [&>*+*]:border-t">
+          {rows.map(guestRow)}
+        </div>
+      )}
+    </div>
+  )
+
+  const hereRow = (g: (typeof guestsHere)[number]) => ({
+    id: g.id,
+    name: g.name,
+    sub: g.sub,
+    on: true,
+    visit: g.visit,
+    editable: g.editable,
+  })
+  const notYetRows = [
+    ...untickedToday.map((g) => ({
+      id: g.id,
+      name: g.name,
+      sub: 'Unticked today',
+      on: false,
+    })),
+    ...cameBefore.map((g) => ({
+      id: g.id,
+      name: g.name,
+      sub: `Since ${shortDay(g.firstDate)} · ${plural(g.visits, 'visit')}`,
+      on: false,
+      visits: g.visits,
+    })),
+  ]
+
+  // v2's First-timers and Returnees, as one Guests view: who's new today,
+  // who's back, and earlier guests to tick.
   const guestsPanel = (
     <section aria-label="Guests" className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-3 px-0.5">
-          <h3 className="text-[13px] font-medium text-muted-foreground">
-            Here today · {guestsHere.length}
-          </h3>
-          {!locked && (
-            <button
-              type="button"
-              onClick={() => setAddingGuest(true)}
-              className="text-[13px] font-medium text-primary max-md:hidden"
-            >
-              Add a first-timer
-            </button>
-          )}
-        </div>
-        {guestsHere.length === 0 ? (
-          <p className="border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-            No guests marked yet.
-          </p>
-        ) : (
-          <div className="flex flex-col border bg-card dark:border-transparent [&>*+*]:border-t">
-            {guestsHere.map((g) => (
-              <Mark
-                key={g.id}
-                on
-                name={g.name}
-                sub={g.sub}
-                gender={g.gender}
-                disabled={locked}
-                onToggle={() => sync.toggle('guest', g.id)}
-                end={
-                  <div className="flex shrink-0 items-center gap-1 pr-2">
-                    <Pill tone={g.visit === 1 ? 'caution' : 'covered'}>
-                      {visitLabel(g.visit)}
-                    </Pill>
-                    {g.editable && !locked && (
-                      <button
-                        type="button"
-                        aria-label={`Edit ${g.name}`}
-                        onClick={() => setEditingGuest(g.editable!)}
-                        className="grid size-10 place-items-center text-muted-foreground hover:text-foreground"
-                      >
-                        <Pencil aria-hidden="true" className="size-4" />
-                      </button>
-                    )}
-                  </div>
-                }
-              />
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-3 px-0.5">
-          <h3 className="min-w-0 truncate text-[13px] font-medium text-muted-foreground">
-            Came before · tap who’s here
-          </h3>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            Last seen first
-          </span>
-        </div>
-        {cameBefore.length + untickedToday.length === 0 ? (
-          <p className="border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-            No returning guests to mark.
-          </p>
-        ) : (
-          <div className="flex flex-col border bg-card dark:border-transparent [&>*+*]:border-t">
-            {untickedToday.map((g) => (
-              <Mark
-                key={g.id}
-                on={false}
-                name={g.name}
-                sub="Unticked today"
-                gender={g.gender}
-                disabled={locked}
-                onToggle={() => sync.toggle('guest', g.id)}
-              />
-            ))}
-            {cameBefore.map((g) => (
-              <Mark
-                key={g.id}
-                on={false}
-                name={g.name}
-                sub={`Since ${shortDay(g.firstDate)} · ${g.visits} ${g.visits === 1 ? 'visit' : 'visits'}`}
-                gender={g.gender}
-                disabled={locked}
-                onToggle={() => sync.toggle('guest', g.id)}
-                end={
-                  g.visits >= 3 ? (
-                    <Link
-                      to="/disciples/new"
-                      search={{ fromGuest: g.id }}
-                      className="shrink-0 px-3 text-xs font-medium text-primary"
-                    >
-                      Make disciple
-                    </Link>
-                  ) : undefined
-                }
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      {guestList(
+        `First-timers today · ${newToday.length}`,
+        newToday.map(hereRow),
+        'No first-timers marked yet.',
+      )}
+      {guestList(
+        `Back today · ${backToday.length}`,
+        backToday.map(hereRow),
+        'No returning guests marked yet.',
+      )}
+      {guestList(
+        'Came before · tap who’s here',
+        notYetRows,
+        'No returning guests to mark.',
+        'Last seen first',
+      )}
     </section>
   )
 
+  // A search looks through everyone: members by group, then guests, and
+  // offers to add the name when nobody matches.
+  const guestMatches = [
+    ...guestsHere.filter((g) => g.name.toLowerCase().includes(q)).map(hereRow),
+    ...notYetRows.filter((g) => g.name.toLowerCase().includes(q)),
+  ]
+  const searchPanel = (
+    <section
+      aria-label="Search results"
+      className="flex min-w-0 flex-col gap-4"
+    >
+      {membersPanel}
+      {guestMatches.length > 0 && guestList('Guests', guestMatches, '')}
+      {!locked && (
+        <button
+          type="button"
+          onClick={() => setAddingGuest(true)}
+          className="flex min-h-13 items-center gap-3 rounded-xl border border-dashed px-3.5 py-2 text-left"
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">
+            <UserPlus aria-hidden="true" className="size-4" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm font-medium">
+              {groups.length + guestMatches.length === 0
+                ? `Nobody by that name. Add “${query.trim()}” as a first-timer`
+                : `Not here? Add “${query.trim()}” as a first-timer`}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              The name carries over
+            </span>
+          </span>
+        </button>
+      )}
+    </section>
+  )
+
+  const searchField = (className?: string) => (
+    <div className={cn('relative min-w-0 flex-1', className)}>
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Find anyone"
+        aria-label="Find a name"
+        className="h-11 w-full min-w-0 rounded-lg border border-input bg-card pr-3 pl-9 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-10 md:text-sm"
+      />
+    </div>
+  )
+
+  const memberTypes = (
+    ['KIDS', 'YOUTH', 'YOUNGPRO', 'MEN', 'WOMEN'] as const
+  ).map((t) => ({
+    type: t,
+    n:
+      presentMembers.filter((m) => m.memberType === t).length +
+      guestsHere.filter((g) => g.editable?.memberType === t).length,
+  }))
+
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 flex min-w-0 items-center gap-1 border-b bg-background/95 px-2 py-2 backdrop-blur md:px-6">
+      <header className="sticky top-0 z-30 flex min-w-0 items-center gap-1 border-b bg-background/90 px-2 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-background/75 md:px-6">
         <Link
           to="/attendance"
           aria-label="Back to attendance"
@@ -550,11 +691,9 @@ function SheetPage() {
           <ChevronLeft aria-hidden="true" className="size-5" />
         </Link>
         <div className="flex min-w-0 flex-1 flex-col">
-          <h1 className="truncate text-[17px] font-semibold">
-            {service.title}
-          </h1>
+          <h1 className="truncate text-base font-semibold">{service.title}</h1>
           <span className="truncate text-xs text-muted-foreground">
-            {longDay(service.date)} · {locked ? 'Closed' : 'Open'}
+            {longDay(service.date)}
             {offline && ' · offline copy'}
           </span>
         </div>
@@ -601,55 +740,76 @@ function SheetPage() {
         </DropdownMenu>
       </header>
 
-      <main className="mx-auto flex w-full max-w-6xl min-w-0 flex-1 flex-col gap-4 px-4 pt-4 pb-32 md:px-8 md:pb-12">
+      <main className="mx-auto flex w-full max-w-6xl min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-32 md:gap-4 md:px-8 md:pt-4 md:pb-12">
         {locked && (
-          <div className="flex items-start gap-2.5 border border-short/30 bg-short/10 p-3 text-sm">
+          <div
+            role="status"
+            className="flex items-center gap-2.5 rounded-xl bg-card p-3 text-sm"
+          >
             <Lock
               aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0 text-short"
+              className="size-4 shrink-0 text-muted-foreground"
             />
-            <span>
-              This service is closed, so marks can’t change.
+            <span className="min-w-0 flex-1">
+              Closed, so marks can’t change.
               {sync.waitingCount > 0 &&
                 ` ${sync.waitingCount} mark${sync.waitingCount === 1 ? '' : 's'} from this device didn’t make it in.`}
-              {sheet.isAdmin && ' You can reopen it from the menu.'}
             </span>
+            {service.isLocked && sheet.isAdmin && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void lock(false)}
+              >
+                Reopen
+              </Button>
+            )}
           </div>
         )}
         {sync.status === 'error' && sync.error && (
           <div
             role="alert"
-            className="border border-short/30 bg-short/10 p-3 text-sm"
+            className="rounded-lg border border-short/30 bg-short/10 p-3 text-sm"
           >
             {sync.error} Your marks are kept on this device.
           </div>
         )}
 
-        <div className="grid grid-cols-3 border bg-card md:grid-cols-5 [&>*+*]:border-l">
+        {/* Four small counts, so names start on the first screen. Present
+            opens v2's By Member Type. */}
+        <div className="grid grid-cols-4 overflow-hidden rounded-xl border bg-card md:grid-cols-5 [&>*+*]:border-l">
+          <button
+            type="button"
+            onClick={() => setByType(true)}
+            className="flex min-w-0 flex-col gap-0.5 px-3 py-2 text-left hover:bg-muted/40 md:px-4"
+          >
+            <span className="flex items-center gap-0.5 truncate text-[11px] text-muted-foreground md:text-xs">
+              Present
+              <ChevronRight aria-hidden="true" className="size-3 shrink-0" />
+            </span>
+            <span className="numeric text-lg font-semibold md:text-2xl">
+              {presentMembers.length + guestsHere.length}
+            </span>
+          </button>
           {[
-            ['Present', presentMembers.length + guestsHere.length, ''],
-            ['Men', men, 'text-men'],
-            ['Women', women, 'text-women'],
-            ['First-timers', firstTimers, 'text-caution max-md:hidden'],
-            [
-              'Returning',
-              guestsHere.length - firstTimers,
-              'text-covered max-md:hidden',
-            ],
+            ['Male', men, ''],
+            ['Female', women, ''],
+            ['First-timers', firstTimers, firstTimers ? 'text-caution' : ''],
+            ['Returnees', guestsHere.length - firstTimers, 'max-md:hidden'],
           ].map(([name, value, tone]) => (
             <div
               key={name as string}
               className={cn(
-                'flex min-w-0 flex-col gap-0.5 px-3 py-2.5 md:px-4',
+                'flex min-w-0 flex-col gap-0.5 px-3 py-2 md:px-4',
                 (tone as string).includes('max-md:hidden') && 'max-md:hidden',
               )}
             >
-              <span className="truncate text-xs text-muted-foreground">
+              <span className="truncate text-[11px] text-muted-foreground md:text-xs">
                 {name}
               </span>
               <span
                 className={cn(
-                  'numeric truncate text-xl font-semibold md:text-2xl',
+                  'numeric text-lg font-semibold md:text-2xl',
                   (tone as string).replace('max-md:hidden', ''),
                 )}
               >
@@ -661,60 +821,90 @@ function SheetPage() {
 
         <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-center">
           <Segmented
-            label="Who"
-            className="md:hidden"
+            label="View"
             value={tab}
-            onChange={setTab}
+            onChange={(next) => {
+              setTab(next)
+              setQuery('')
+            }}
+            className="md:w-96"
             options={[
-              { value: 'members', label: `Members · ${presentMembers.length}` },
-              { value: 'guests', label: `Guests · ${guestsHere.length}` },
+              { value: 'leaders', label: 'Leaders' },
+              { value: 'male', label: 'Male' },
+              { value: 'female', label: 'Female' },
+              { value: 'guests', label: 'Guests' },
             ]}
           />
-          <div className="relative min-w-0 flex-1 md:max-w-sm">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Find a name"
-              aria-label="Find a name"
-              className="h-11 w-full min-w-0 border border-input bg-card pr-3 pl-9 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-10 md:text-sm"
-            />
+          {/* Wide screens: search and add beside the views. Phones have
+              them at the foot, under the thumb. */}
+          <div className="flex min-w-0 flex-1 items-center gap-2 max-md:hidden">
+            {searchField('max-w-sm')}
+            {!locked && (
+              <Button size="lg" onClick={() => setAddingGuest(true)}>
+                <UserPlus aria-hidden="true" /> First-timer
+              </Button>
+            )}
           </div>
         </div>
 
-        <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] md:items-start">
-          <div className={cn('min-w-0', tab !== 'members' && 'max-md:hidden')}>
-            {membersPanel}
-          </div>
-          <div className={cn('min-w-0', tab !== 'guests' && 'max-md:hidden')}>
-            {guestsPanel}
-          </div>
+        <div className="min-w-0">
+          {searching
+            ? searchPanel
+            : tab === 'guests'
+              ? guestsPanel
+              : membersPanel}
         </div>
+
+        {!locked && !searching && (
+          <section
+            aria-label="Close service"
+            className="flex min-w-0 items-center gap-3 rounded-xl border border-dashed px-3.5 py-3"
+          >
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-sm font-medium">Done marking?</span>
+              <span className="text-xs text-muted-foreground">
+                Closing locks the sheet.
+                {sheet.isAdmin
+                  ? ' You can reopen it.'
+                  : ' An admin can reopen it.'}
+              </span>
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirmClose(true)}
+            >
+              <Lock aria-hidden="true" /> Close service
+            </Button>
+          </section>
+        )}
       </main>
 
-      {!locked && (
-        <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2.5 border-t bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+      {/* Phones: search and Add a first-timer at the foot, above the
+          keyboard when it opens. */}
+      <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t bg-background/95 px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+        {searchField()}
+        {searching ? (
           <Button
-            variant="secondary"
+            variant="ghost"
             size="xl"
-            className="min-w-0 flex-1 px-3"
-            onClick={() => setAddingGuest(true)}
+            className="px-2"
+            onClick={() => setQuery('')}
           >
-            <UserPlus aria-hidden="true" /> First-timer
+            Cancel
           </Button>
-          <Button
-            size="xl"
-            className="min-w-0 flex-1 px-3"
-            onClick={() => void lock(true)}
-          >
-            <Lock aria-hidden="true" /> Close service
-          </Button>
-        </div>
-      )}
+        ) : (
+          !locked && (
+            <Button
+              size="xl"
+              className="px-3.5"
+              onClick={() => setAddingGuest(true)}
+            >
+              <UserPlus aria-hidden="true" /> First-timer
+            </Button>
+          )
+        )}
+      </div>
 
       <GuestDialog
         open={addingGuest}
@@ -722,12 +912,15 @@ function SheetPage() {
         serviceLabel={label}
         inviters={sheet.inviters}
         known={known}
+        initialName={searching ? query.trim() : undefined}
         onSave={(g) => {
           sync.addGuest(g)
+          setQuery('')
           toast.success(`${g.name} added`)
         }}
         onMarkReturning={(id) => {
           if (!sync.present('guest', id)) sync.toggle('guest', id)
+          setQuery('')
         }}
       />
       <GuestDialog
@@ -747,6 +940,98 @@ function SheetPage() {
           }
         }}
       />
+
+      <ResponsiveDialog
+        open={!!acting}
+        onOpenChange={(open) => !open && setActing(null)}
+      >
+        <ResponsiveDialogContent>
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>{acting?.name}</ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              {acting?.visit ? `${visitLabel(acting.visit)} · ` : ''}
+              {acting?.sub}
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+          {acting && (
+            <Group>
+              {acting.canMakeDisciple && (
+                <Link
+                  to="/disciples/new"
+                  search={{ fromGuest: acting.id }}
+                  className={rowClass}
+                >
+                  <Tile className="text-primary">
+                    <UserPlus />
+                  </Tile>
+                  <RowText
+                    title="Make disciple"
+                    subtitle="Came 3 times or more"
+                  />
+                  <RowChevron />
+                </Link>
+              )}
+              {acting.editable && (
+                <button
+                  type="button"
+                  className={rowClass}
+                  onClick={() => {
+                    setEditingGuest(acting.editable!)
+                    setActing(null)
+                  }}
+                >
+                  <Tile>
+                    <Pencil />
+                  </Tile>
+                  <RowText
+                    title="Edit details"
+                    subtitle="Name, gender, inviter, contact"
+                  />
+                  <RowChevron />
+                </button>
+              )}
+              <button
+                type="button"
+                className={rowClass}
+                onClick={() => {
+                  sync.toggle('guest', acting.id)
+                  setActing(null)
+                }}
+              >
+                <Tile>{acting.on ? <CircleX /> : <Check />}</Tile>
+                <RowText
+                  title={acting.on ? 'Not here today' : 'Here today'}
+                  subtitle={
+                    acting.on
+                      ? 'Unmarks this service only'
+                      : 'Marks them present'
+                  }
+                />
+              </button>
+            </Group>
+          )}
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
+
+      <ResponsiveDialog open={byType} onOpenChange={setByType}>
+        <ResponsiveDialogContent>
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>By member type</ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              Members here, and guests whose member type is known.
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+          <Group>
+            {memberTypes.map((m) => (
+              <Row key={m.type}>
+                <RowText title={MEMBER_TYPE[m.type]} />
+                <span className="numeric text-sm font-medium">{m.n}</span>
+              </Row>
+            ))}
+          </Group>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
+
       <ServiceDialog
         open={editingService}
         onOpenChange={setEditingService}
@@ -758,6 +1043,30 @@ function SheetPage() {
           tags: service.tags,
         }}
       />
+      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close {service.title}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Marks can’t change once it’s closed.
+              {sheet.isAdmin
+                ? ' You can reopen it from the menu.'
+                : ' An admin can reopen it.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it open</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmClose(false)
+                void lock(true)
+              }}
+            >
+              Close service
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>

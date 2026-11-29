@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   gte,
@@ -18,6 +19,7 @@ import { z } from 'zod'
 import { db } from '@/db'
 import {
   disciples,
+  lessonSeries,
   lessons,
   newBelievers,
   soulWinningNewBelievers,
@@ -30,6 +32,7 @@ import {
 } from '@/server/auth/access.server'
 import type { Access } from '@/server/auth/access.server'
 import {
+  attendeeChoices,
   lessonChoices,
   rangeBounds,
 } from '@/server/cell-reports/cell-reports.server'
@@ -48,6 +51,7 @@ import {
   listSoulWinningSchema,
   newBelieverSchema,
   soulWinningSchema,
+  SOUL_PAGE,
 } from '@/lib/soul-winning/schema'
 
 const leader = alias(disciples, 'leader')
@@ -116,6 +120,14 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
       )
       .where(inRange)
 
+    const page = data.page ?? 1
+    const offset = (page - 1) * SOUL_PAGE
+    // Soul Winning and Consolidation are tabs (as v2's pages); Soul
+    // Winning first.
+    const sessionWhere = and(
+      inRange,
+      eq(soulWinningReports.type, data.type ?? 'SOUL_WINNING'),
+    )
     const sessions =
       data.view === 'souls'
         ? []
@@ -126,6 +138,7 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
               type: soulWinningReports.type,
               venue: soulWinningReports.venue,
               lessonTitle: lessons.title,
+              seriesTitle: lessonSeries.title,
               leaderName: leader.name,
               leaderId: soulWinningReports.networkLeaderId,
               assistantName: assistant.name,
@@ -135,6 +148,7 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
             })
             .from(soulWinningReports)
             .leftJoin(lessons, eq(lessons.id, soulWinningReports.lessonId))
+            .leftJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
             .leftJoin(leader, eq(leader.id, soulWinningReports.networkLeaderId))
             .leftJoin(
               assistant,
@@ -144,14 +158,10 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
               believerCount,
               eq(believerCount.reportId, soulWinningReports.id),
             )
-            .where(
-              and(
-                inRange,
-                data.type ? eq(soulWinningReports.type, data.type) : undefined,
-              ),
-            )
-            .orderBy(desc(soulWinningReports.date))
-            .limit(200)
+            .where(sessionWhere)
+            .orderBy(desc(soulWinningReports.date), asc(soulWinningReports.id))
+            .limit(SOUL_PAGE)
+            .offset(offset)
 
     const believerScope =
       everyone && !data.mine
@@ -162,6 +172,30 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
               eq(newBelievers.handledById, access.disciple.id),
             )
           : sql`false`
+    const soulWhere = and(
+      believerScope,
+      everyone && data.leader
+        ? eq(newBelievers.networkLeaderId, data.leader)
+        : undefined,
+      data.wonBy ? eq(newBelievers.handledById, data.wonBy) : undefined,
+      data.memberType?.length
+        ? inArray(newBelievers.memberType, data.memberType)
+        : undefined,
+      data.session
+        ? inArray(
+            newBelievers.id,
+            db
+              .select({ id: soulWinningNewBelievers.newBelieverId })
+              .from(soulWinningNewBelievers)
+              .where(eq(soulWinningNewBelievers.reportId, data.session)),
+          )
+        : undefined,
+      data.q?.trim() ? ilike(newBelievers.name, likeTerm(data.q)) : undefined,
+    )
+    const [counted] = await db
+      .select({ n: count() })
+      .from(data.view === 'souls' ? newBelievers : soulWinningReports)
+      .where(data.view === 'souls' ? soulWhere : sessionWhere)
     const souls =
       data.view !== 'souls'
         ? []
@@ -179,36 +213,10 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
             .from(newBelievers)
             .leftJoin(leader, eq(leader.id, newBelievers.networkLeaderId))
             .leftJoin(handler, eq(handler.id, newBelievers.handledById))
-            .where(
-              and(
-                believerScope,
-                everyone && data.leader
-                  ? eq(newBelievers.networkLeaderId, data.leader)
-                  : undefined,
-                data.wonBy
-                  ? eq(newBelievers.handledById, data.wonBy)
-                  : undefined,
-                data.memberType?.length
-                  ? inArray(newBelievers.memberType, data.memberType)
-                  : undefined,
-                data.session
-                  ? inArray(
-                      newBelievers.id,
-                      db
-                        .select({ id: soulWinningNewBelievers.newBelieverId })
-                        .from(soulWinningNewBelievers)
-                        .where(
-                          eq(soulWinningNewBelievers.reportId, data.session),
-                        ),
-                    )
-                  : undefined,
-                data.q?.trim()
-                  ? ilike(newBelievers.name, likeTerm(data.q))
-                  : undefined,
-              ),
-            )
+            .where(soulWhere)
             .orderBy(asc(newBelievers.name), desc(newBelievers.createdAt))
-            .limit(300)
+            .limit(SOUL_PAGE)
+            .offset(offset)
 
     // Lesson tracking, as v2's New believers table: the soul-winning and
     // consolidation lessons each believer has taken.
@@ -248,6 +256,8 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
         }
       }),
       lessons: shownLessons,
+      page,
+      total: counted.n,
       leaders,
       winners,
       sessionName: data.session
@@ -281,6 +291,8 @@ export const getNewBeliever = createServerFn({ method: 'GET' })
           address: newBelievers.address,
           leaderName: leader.name,
           handledByName: handler.name,
+          handledById: newBelievers.handledById,
+          networkLeaderId: newBelievers.networkLeaderId,
           discipleProfileId: newBelievers.discipleProfileId,
           createdAt: newBelievers.createdAt,
         })
@@ -308,8 +320,13 @@ export const getNewBeliever = createServerFn({ method: 'GET' })
       lessonsTakenBy([data.id]),
     ])
     const mine = taken.get(data.id) ?? new Map<string, Date>()
+    // v2: anyone in the believer's network can handle them.
+    const handlers = (
+      await attendeeChoices({ leaderId: b.networkLeaderId })
+    ).map((p) => ({ id: p.id, name: p.name }))
     return {
       ...b,
+      handlers,
       sessions,
       lessons: all.map((l) => ({
         ...l,
@@ -496,10 +513,24 @@ async function requireBelieverAccess(access: Access, id: string) {
 }
 
 export const updateNewBeliever = createServerFn({ method: 'POST' })
-  .validator(newBelieverSchema.extend({ id: z.string() }))
+  .validator(
+    newBelieverSchema.extend({
+      id: z.string(),
+      handledById: z.string().nullable().optional(),
+    }),
+  )
   .handler(async ({ data }) => {
     const access = await requireAccess()
     await requireBelieverAccess(access, data.id)
+    if (data.handledById) {
+      const [b] = await db
+        .select({ leaderId: newBelievers.networkLeaderId })
+        .from(newBelievers)
+        .where(eq(newBelievers.id, data.id))
+      const allowed = await attendeeChoices({ leaderId: b.leaderId })
+      if (!allowed.some((p) => p.id === data.handledById))
+        throw new AccessError('Choose someone in their network.')
+    }
     await db
       .update(newBelievers)
       .set({
@@ -509,6 +540,9 @@ export const updateNewBeliever = createServerFn({ method: 'POST' })
         contactNo: data.contactNo || null,
         email: data.email || null,
         address: data.address || null,
+        ...(data.handledById !== undefined
+          ? { handledById: data.handledById }
+          : {}),
       })
       .where(eq(newBelievers.id, data.id))
   })

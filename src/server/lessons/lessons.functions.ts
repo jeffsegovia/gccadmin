@@ -1,16 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  ilike,
-  inArray,
-  isNotNull,
-  not,
-  sql,
-} from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, isNotNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import {
@@ -25,7 +14,6 @@ import {
   requireAdmin,
 } from '@/server/auth/access.server'
 import { likeTerm } from '@/server/disciples/disciples.queries'
-import { getSetting, setSetting } from '@/server/settings/settings.server'
 
 /* Cell group lessons: everyone reads them; admins add and change them. */
 
@@ -45,7 +33,6 @@ export const getSeriesList = createServerFn({ method: 'GET' })
         title: lessonSeries.title,
         description: lessonSeries.description,
         tags: lessonSeries.tags,
-        showInPortal: lessonSeries.showInPortal,
         lessons: sql<number>`coalesce(${lessonCount.n}, 0)`.mapWith(Number),
       })
       .from(lessonSeries)
@@ -182,66 +169,4 @@ export const deleteLesson = createServerFn({ method: 'POST' })
     if (used && used.n > 0)
       throw new AccessError(`It’s used in ${used.n} reports, so it stays.`)
     await db.delete(lessons).where(eq(lessons.id, data.id))
-  })
-
-/* ---- What the disciple portal offers (Lessons › Disciple portal) ---- */
-
-export const getPortalLessonSettings = createServerFn({
-  method: 'GET',
-}).handler(async () => {
-  await requireAdmin()
-  const [series, allowCustom] = await Promise.all([
-    db
-      .select({
-        id: lessonSeries.id,
-        title: lessonSeries.title,
-        showInPortal: lessonSeries.showInPortal,
-        lessons: sql<number>`coalesce(${lessonCount.n}, 0)`.mapWith(Number),
-      })
-      .from(lessonSeries)
-      .leftJoin(lessonCount, eq(lessonCount.seriesId, lessonSeries.id))
-      .orderBy(desc(lessonSeries.createdAt)),
-    getSetting('portal.customLesson'),
-  ])
-  return { series, allowCustom }
-})
-
-export const portalLessonSettingsSchema = z.object({
-  /** Every series offered in the portal; the rest are hidden there. */
-  seriesIds: z.array(z.string()).max(500),
-  allowCustom: z.boolean(),
-})
-
-export const savePortalLessonSettings = createServerFn({ method: 'POST' })
-  .validator(portalLessonSettingsSchema)
-  .handler(async ({ data }) => {
-    const access = await requireAdmin()
-    const ids = [...new Set(data.seriesIds)]
-    // Only the series that change, so the rest keep their updatedAt.
-    await db.transaction(async (tx) => {
-      await tx
-        .update(lessonSeries)
-        .set({ showInPortal: false })
-        .where(
-          and(
-            eq(lessonSeries.showInPortal, true),
-            ids.length ? not(inArray(lessonSeries.id, ids)) : undefined,
-          ),
-        )
-      if (ids.length)
-        await tx
-          .update(lessonSeries)
-          .set({ showInPortal: true })
-          .where(
-            and(
-              eq(lessonSeries.showInPortal, false),
-              inArray(lessonSeries.id, ids),
-            ),
-          )
-    })
-    await setSetting(
-      'portal.customLesson',
-      data.allowCustom,
-      access.disciple?.id ?? null,
-    )
   })

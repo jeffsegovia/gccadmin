@@ -17,6 +17,8 @@ database** as v2.
   coming up, growth step, attendance and lessons, lets them fix their
   phone and address, and lets an assistant leader **report a cell group**
   for the people they handle (the network leader is their primary leader).
+  Their leader chooses which lesson series they can report and whether a
+  custom lesson is allowed (the portal sheet's Lessons).
 - **Cell reports**: by week, filters, PDF, new/edit with a draft kept on
   the device and a suggested next lesson.
 - **Soul winning**: soul-winning and consolidation sessions, new believers,
@@ -56,9 +58,9 @@ from `migrations/*.sql` (additive only), applied once each by
 `pnpm db:migrate` and recorded in `_gcc_migrations`:
 
 - `0001`: `Disciple.contactNo`, the `DisciplePortalLink` table, two indexes.
-- `0004`: `LessonSeries.showInPortal` and the `AppSetting` table: which
-  lesson series the disciple portal offers and whether it allows a custom
-  lesson (Cell group lessons › ⋯ › Disciple portal lessons).
+- `0004`: `DisciplePortalLink.lessonSeriesIds` and `allowCustomLesson`:
+  which lesson series a disciple's portal offers (null is every series)
+  and whether it allows a custom lesson, chosen in the portal sheet.
 
 ## Roles
 

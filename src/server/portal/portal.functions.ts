@@ -9,7 +9,6 @@ import {
   cellReports,
   disciplePortalLinks,
   disciples,
-  lessonSeries,
   lessons,
   newBelievers,
   soulWinningNewBelievers,
@@ -34,7 +33,6 @@ import {
   attendanceHistory,
   lessonsTaken,
 } from '@/server/disciples/disciple-detail.queries'
-import { getSetting } from '@/server/settings/settings.server'
 
 /* The disciple portal: no sign-in, the link's token is the key. It only
    ever shows the one disciple the token belongs to, and only while the
@@ -44,15 +42,18 @@ const tokenSchema = z.object({ token: z.string().min(16).max(64) })
 const leader = alias(disciples, 'leader')
 const handler = alias(disciples, 'handler')
 
-/** The lesson is in a series an admin offers in the portal; the form only
- * lists those, so this stops a stale form or a hand-made request. */
-async function requirePortalLesson(lessonId: string) {
-  const [ok] = await db
-    .select({ id: lessons.id })
+/** The lesson is in a series this portal offers (its leader's choice);
+ * the form only lists those, so this stops a stale draft or a hand-made
+ * request. */
+async function requirePortalLesson(
+  lessonId: string,
+  seriesIds: ReadonlyArray<string> | null,
+) {
+  const [lesson] = await db
+    .select({ seriesId: lessons.lessonSeriesId })
     .from(lessons)
-    .innerJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
-    .where(and(eq(lessons.id, lessonId), eq(lessonSeries.showInPortal, true)))
-  if (!ok)
+    .where(eq(lessons.id, lessonId))
+  if (!lesson || (seriesIds && !seriesIds.includes(lesson.seriesId)))
     throw new Error('That lesson isn’t offered here anymore. Choose another.')
 }
 
@@ -67,6 +68,8 @@ async function discipleFor(token: string) {
     .select({
       linkId: disciplePortalLinks.id,
       lastOpenedAt: disciplePortalLinks.lastOpenedAt,
+      seriesIds: disciplePortalLinks.lessonSeriesIds,
+      allowCustom: disciplePortalLinks.allowCustomLesson,
       disciple: disciples,
       leaderName: leader.name,
       handledByName: handler.name,
@@ -173,10 +176,9 @@ export const getPortalReportForm = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const row = await discipleFor(data.token)
     const d = row.disciple
-    const [people, allLessons, allowCustom] = await Promise.all([
+    const [people, allLessons] = await Promise.all([
       attendeeChoices({ handlerId: d.id }),
-      lessonChoices({ portal: true }),
-      getSetting('portal.customLesson'),
+      lessonChoices({ seriesIds: row.seriesIds }),
     ])
     return {
       me: { id: d.id, name: d.name },
@@ -185,7 +187,7 @@ export const getPortalReportForm = createServerFn({ method: 'GET' })
         : null,
       people,
       lessons: allLessons,
-      allowCustom,
+      allowCustom: row.allowCustom,
       suggested: await suggestedLesson({ assistantId: d.id }, allLessons),
       canReport: people.length > 1 && !!d.leaderId,
     }
@@ -203,8 +205,9 @@ export const createPortalReport = createServerFn({ method: 'POST' })
     )
     if (data.report.attendees.some((id) => !allowed.has(id)))
       throw new Error('You can only report the people you handle.')
-    if (data.report.lessonId) await requirePortalLesson(data.report.lessonId)
-    else if (!(await getSetting('portal.customLesson')))
+    if (data.report.lessonId)
+      await requirePortalLesson(data.report.lessonId, row.seriesIds)
+    else if (!row.allowCustom)
       throw new Error('Choose a lesson from a GCC lesson series.')
     const made = await insertReport(
       { ...data.report, assistantId: d.id, leaderId: d.leaderId },
@@ -379,7 +382,7 @@ export const getPortalSessionForm = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const row = await discipleFor(data.token)
     const [allLessons, believers] = await Promise.all([
-      lessonChoices({ portal: true }),
+      lessonChoices({ seriesIds: row.seriesIds }),
       db
         .select({ id: newBelievers.id, name: newBelievers.name })
         .from(newBelievers)
@@ -414,7 +417,7 @@ export const createPortalSession = createServerFn({ method: 'POST' })
     if (!d.leaderId)
       throw new Error('Ask your leader to add you to a network first.')
     const leaderId = d.leaderId
-    await requirePortalLesson(data.lessonId)
+    await requirePortalLesson(data.lessonId, row.seriesIds)
     if (data.kind === 'SOUL_WINNING' && data.newBelievers.length === 0)
       throw new Error('Add at least one new believer.')
     if (data.kind === 'CONSOLIDATION') {

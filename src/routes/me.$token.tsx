@@ -300,6 +300,7 @@ function PortalPage() {
                     chooseLeader: false,
                     leaderId: p.reportForm.leader?.id ?? null,
                     suggested: p.reportForm.suggested,
+                    allowCustom: p.reportForm.allowCustom,
                   }}
                   draftKey={`portal-${token.slice(0, 8)}`}
                   fixedLeader={p.reportForm.leader?.name}

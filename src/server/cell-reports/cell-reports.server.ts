@@ -249,7 +249,11 @@ export async function attendeeChoices(opts: {
     .orderBy(asc(disciples.name))
 }
 
-export async function lessonChoices() {
+/** The lessons a report can pick. `seriesIds`: only these series (a
+ * disciple portal's choice); null or left out is every series. */
+export async function lessonChoices(
+  opts: { seriesIds?: ReadonlyArray<string> | null } = {},
+) {
   return db
     .select({
       id: lessons.id,
@@ -263,6 +267,13 @@ export async function lessonChoices() {
     })
     .from(lessons)
     .innerJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
+    .where(
+      opts.seriesIds
+        ? opts.seriesIds.length
+          ? inArray(lessonSeries.id, [...opts.seriesIds])
+          : sql`false`
+        : undefined,
+    )
     .orderBy(
       asc(lessonSeries.title),
       asc(lessons.createdAt),

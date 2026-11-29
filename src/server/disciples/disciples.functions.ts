@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto'
 import { createServerFn } from '@tanstack/react-start'
-import { and, eq, ilike } from 'drizzle-orm'
+import { and, count, desc, eq, ilike, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
 import { missingLessons } from '@/server/soul-winning/believers.server'
 import {
   disciplePortalLinks,
   disciples,
+  lessonSeries,
+  lessons,
   newBelievers,
   newComers,
 } from '@/db/schema'
@@ -338,6 +340,37 @@ async function requirePortalTarget(discipleId: string) {
   return access
 }
 
+/** Every lesson series with its lesson count, newest first (as the
+ * report form lists them), for a portal's Lessons choice. */
+async function seriesChoices() {
+  return db
+    .select({
+      id: lessonSeries.id,
+      title: lessonSeries.title,
+      lessons: count(lessons.id),
+    })
+    .from(lessonSeries)
+    .leftJoin(lessons, eq(lessons.lessonSeriesId, lessonSeries.id))
+    .groupBy(lessonSeries.id, lessonSeries.title, lessonSeries.createdAt)
+    .orderBy(desc(lessonSeries.createdAt))
+}
+
+/** The link and what it lets the disciple report, for the sheet. */
+async function portalSheetOf(link: {
+  token: string
+  lessonSeriesIds: Array<string> | null
+  allowCustomLesson: boolean
+}) {
+  return {
+    token: link.token,
+    lessons: {
+      seriesIds: link.lessonSeriesIds,
+      allowCustom: link.allowCustomLesson,
+    },
+    series: await seriesChoices(),
+  }
+}
+
 /** The disciple's link, made the first time it's asked for. */
 export const ensurePortalLink = createServerFn({ method: 'POST' })
   .validator(discipleIdSchema)
@@ -350,7 +383,7 @@ export const ensurePortalLink = createServerFn({ method: 'POST' })
           .update(disciplePortalLinks)
           .set({ isEnabled: true })
           .where(eq(disciplePortalLinks.id, existing.id))
-      return { token: existing.token }
+      return portalSheetOf(existing)
     }
     const token = newToken()
     await db
@@ -362,7 +395,33 @@ export const ensurePortalLink = createServerFn({ method: 'POST' })
       })
       .onConflictDoNothing()
     const made = await portalLinkOf(data.id)
-    return { token: made.token }
+    return portalSheetOf(made)
+  })
+
+export const portalLessonsSchema = discipleIdSchema.extend({
+  /** The series this portal offers; null is every series (also new ones). */
+  seriesIds: z.array(z.string()).max(500).nullable(),
+  allowCustom: z.boolean(),
+})
+
+/** What this disciple can report from their portal: which lesson series,
+ * and whether a custom lesson. Their leader (or an admin) chooses. */
+export const savePortalLessons = createServerFn({ method: 'POST' })
+  .validator(portalLessonsSchema)
+  .handler(async ({ data }) => {
+    await requirePortalTarget(data.id)
+    let seriesIds = data.seriesIds && [...new Set(data.seriesIds)]
+    if (seriesIds?.length) {
+      const real = await db
+        .select({ id: lessonSeries.id })
+        .from(lessonSeries)
+        .where(inArray(lessonSeries.id, seriesIds))
+      seriesIds = real.map((r) => r.id)
+    }
+    await db
+      .update(disciplePortalLinks)
+      .set({ lessonSeriesIds: seriesIds, allowCustomLesson: data.allowCustom })
+      .where(eq(disciplePortalLinks.discipleId, data.id))
   })
 
 /** A new link; the old one stops working at once. */

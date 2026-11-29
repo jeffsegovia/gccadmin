@@ -158,9 +158,13 @@ export function RemindButton({ leaderIds }: { leaderIds: Array<string> }) {
                         r.already && `${r.already} already reminded today`,
                         r.failed && `${r.failed} couldn’t be sent`,
                       ].filter(Boolean)
-                      toast.success(
-                        `Reminder sent to ${r.sent}${notes.length ? ` (${notes.join(', ')})` : ''}`,
-                      )
+                      const text = `Reminder sent to ${r.sent}${notes.length ? ` (${notes.join(', ')})` : ''}`
+                      // A failure says why (Resend's reason), so it can be fixed.
+                      if (r.failed)
+                        toast.error(text, {
+                          description: r.error ?? undefined,
+                        })
+                      else toast.success(text)
                       setOpen(false)
                     } catch (error) {
                       toast.error(messageOf(error))

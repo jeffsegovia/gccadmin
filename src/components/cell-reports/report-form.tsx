@@ -52,6 +52,9 @@ export type ReportFormOptions = {
   chooseLeader: boolean
   leaderId: string | null
   suggested: string | null
+  /** A custom lesson (own title and scripture) can be reported; the
+   * disciple portal follows the admin's setting. Default true. */
+  allowCustom?: boolean
 }
 
 const DRAFT = 'gcc-report-draft:v1:'
@@ -179,8 +182,9 @@ export function ReportForm({
   const seriesOf = (lessonId?: string) =>
     opts.lessons.find((l) => l.id === lessonId)?.seriesId ?? ''
   const [v, setV] = useState<CellReportInput>(start)
+  const allowCustom = opts.allowCustom ?? true
   const [mode, setMode] = useState<LessonMode>(
-    initial?.lessonTitle && !initial.lessonId ? 'custom' : 'gcc',
+    allowCustom && initial?.lessonTitle && !initial.lessonId ? 'custom' : 'gcc',
   )
   const [seriesId, setSeriesId] = useState(seriesOf(start.lessonId))
   const [withAssistant, setWithAssistant] = useState(!!initial?.assistantId)
@@ -206,8 +210,9 @@ export function ReportForm({
     const draft = loadDraft(draftKey)
     if (!draft) return
     setV((cur) => ({ ...cur, ...draft }))
-    if (draft.lessonTitle && !draft.lessonId) setMode('custom')
-    else if (draft.lessonId)
+    if (draft.lessonTitle && !draft.lessonId) {
+      if (allowCustom) setMode('custom')
+    } else if (draft.lessonId)
       setSeriesId(
         opts.lessons.find((l) => l.id === draft.lessonId)?.seriesId ?? '',
       )
@@ -543,28 +548,36 @@ export function ReportForm({
             <legend className="mb-2 text-[13px] font-medium">
               Lesson details
             </legend>
-            <RadioCards<LessonMode>
-              label="Lesson"
-              value={mode}
-              onChange={(next) => {
-                setMode(next)
-                setErrors({})
-              }}
-              options={[
-                {
-                  value: 'gcc',
-                  label: 'GCC Lesson',
-                  hint: 'From a lesson series',
-                  icon: BookOpen,
-                },
-                {
-                  value: 'custom',
-                  label: 'Custom Lesson',
-                  hint: 'Your own title and scripture',
-                  icon: PenLine,
-                },
-              ]}
-            />
+            {allowCustom ? (
+              <RadioCards<LessonMode>
+                label="Lesson"
+                value={mode}
+                onChange={(next) => {
+                  setMode(next)
+                  setErrors({})
+                }}
+                options={[
+                  {
+                    value: 'gcc',
+                    label: 'GCC Lesson',
+                    hint: 'From a lesson series',
+                    icon: BookOpen,
+                  },
+                  {
+                    value: 'custom',
+                    label: 'Custom Lesson',
+                    hint: 'Your own title and scripture',
+                    icon: PenLine,
+                  },
+                ]}
+              />
+            ) : (
+              opts.lessons.length === 0 && (
+                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                  No lesson series is offered here yet. Ask your leader.
+                </p>
+              )
+            )}
             {mode === 'gcc' ? (
               <>
                 <div className="grid min-w-0 gap-4 sm:grid-cols-2">

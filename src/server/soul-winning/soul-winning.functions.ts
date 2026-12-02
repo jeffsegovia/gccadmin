@@ -45,6 +45,7 @@ import {
   listLeaders,
 } from '@/server/disciples/disciples.queries'
 import { dayToDate, fromLocalInput } from '@/lib/dates'
+import { giftLessons } from '@/lib/soul-winning/taken'
 import type { Taken } from '@/lib/soul-winning/taken'
 import {
   lessonsTakenBy,
@@ -56,6 +57,7 @@ import {
   newBelieverSchema,
   soulWinningSchema,
   SOUL_PAGE,
+  giftDay,
 } from '@/lib/soul-winning/schema'
 
 const leader = alias(disciples, 'leader')
@@ -329,13 +331,8 @@ export const getNewBeliever = createServerFn({ method: 'GET' })
       ...b,
       handlers,
       sessions,
-      lessons: all.map((l) => ({
-        ...l,
-        takenOn: mine.get(l.id)?.on.toISOString() ?? null,
-        // Taught at a session they were at: a mark can't undo that.
-        byReport: mine.get(l.id)?.byReport ?? false,
-        marked: mine.get(l.id)?.marked ?? false,
-      })),
+      // From a session they were at: a mark can't undo that.
+      lessons: giftLessons(all, mine, (t) => t.byReport),
       complete: all.length > 0 && all.every((l) => mine.has(l.id)),
     }
   })
@@ -556,16 +553,15 @@ export const updateNewBeliever = createServerFn({ method: 'POST' })
 /** The lessons of The Gift a leader or admin marks as taken by a new
  * believer without a session report (one taught before The Gift was
  * tracked, or never reported). `lessonIds` is every marked lesson: new ones
- * are taken on `takenOn`, earlier marks keep their day, and lessons left
- * out are unmarked. Lessons from their sessions count either way. */
+ * are taken on `takenOn` (optional), earlier marks keep their day, and
+ * lessons left out are unmarked. Lessons from their sessions count either
+ * way. */
 export const setBelieverLessons = createServerFn({ method: 'POST' })
   .validator(
     z.object({
       id: z.string(),
       lessonIds: z.array(z.string()).max(200),
-      takenOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, {
-        message: 'Pick the day they took it',
-      }),
+      takenOn: giftDay,
     }),
   )
   .handler(async ({ data }) => {
@@ -593,7 +589,7 @@ export const setBelieverLessons = createServerFn({ method: 'POST' })
             wanted.map((lessonId) => ({
               newBelieverId: data.id,
               lessonId,
-              takenOn: dayToDate(data.takenOn),
+              takenOn: data.takenOn ? dayToDate(data.takenOn) : null,
               markedById: access.disciple?.id ?? null,
             })),
           )

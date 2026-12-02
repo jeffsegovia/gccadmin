@@ -342,7 +342,8 @@ export const emailLogs = pgTable(
 )
 
 /** A lesson of The Gift marked as taken by a new believer without a
- * session report (migrations/0005). `takenOn` is a calendar day. */
+ * session report (migrations/0005). `takenOn` is a calendar day, or null
+ * when the day isn't known (migrations/0006). */
 export const newBelieverLessons = pgTable(
   'NewBelieverLesson',
   {
@@ -353,13 +354,37 @@ export const newBelieverLessons = pgTable(
     lessonId: text('lessonId')
       .notNull()
       .references(() => lessons.id, { onDelete: 'cascade' }),
-    takenOn: timestamp('takenOn', { precision: 3 }).notNull(),
+    takenOn: timestamp('takenOn', { precision: 3 }),
     markedById: text('markedById'),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex('NewBelieverLesson_newBelieverId_lessonId_key').on(
       t.newBelieverId,
+      t.lessonId,
+    ),
+  ],
+)
+
+/** A lesson of The Gift a leader or admin marks as taken by an existing
+ * disciple (migrations/0006). `takenOn` is a calendar day, or null. */
+export const discipleLessons = pgTable(
+  'DiscipleLesson',
+  {
+    id: id(),
+    discipleId: text('discipleId')
+      .notNull()
+      .references(() => disciples.id, { onDelete: 'cascade' }),
+    lessonId: text('lessonId')
+      .notNull()
+      .references(() => lessons.id, { onDelete: 'cascade' }),
+    takenOn: timestamp('takenOn', { precision: 3 }),
+    markedById: text('markedById'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('DiscipleLesson_discipleId_lessonId_key').on(
+      t.discipleId,
       t.lessonId,
     ),
   ],

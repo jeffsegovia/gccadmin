@@ -2,13 +2,16 @@ import { asc, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import {
   lessonSeries,
+  discipleLessons,
   lessons,
   newBelieverLessons,
+  newBelievers,
   soulWinningNewBelievers,
   soulWinningReports,
 } from '@/db/schema'
 import { GIFT_SERIES } from '@/lib/soul-winning/lessons'
-import { mergeTaken } from '@/lib/soul-winning/taken'
+import { giftLessons, mergeTaken } from '@/lib/soul-winning/taken'
+import type { Taken } from '@/lib/soul-winning/taken'
 
 /** The lessons a new believer takes before becoming a disciple: those of
  * The Gift, in the order they were added. */
@@ -63,4 +66,39 @@ export async function missingLessons(believerId: string) {
   ])
   const mine = taken.get(believerId) ?? new Map()
   return all.filter((l) => !mine.has(l.id))
+}
+
+/** An existing disciple's progress in The Gift: the lessons a leader
+ * marked for them, and those they took as a new believer (the record they
+ * were made a disciple from), which can't be unmarked here. */
+export async function giftOfDisciple(discipleId: string) {
+  const [tracked, marks, records] = await Promise.all([
+    trackedLessons(),
+    db
+      .select({
+        lessonId: discipleLessons.lessonId,
+        date: discipleLessons.takenOn,
+      })
+      .from(discipleLessons)
+      .where(eq(discipleLessons.discipleId, discipleId)),
+    db
+      .select({ id: newBelievers.id })
+      .from(newBelievers)
+      .where(eq(newBelievers.discipleProfileId, discipleId)),
+  ])
+  const asBeliever = await lessonsTakenBy(records.map((r) => r.id))
+  const rows = [
+    ...[...asBeliever.values()].flatMap((m) =>
+      [...m.entries()].map(([lessonId, t]) => ({
+        believerId: discipleId,
+        lessonId,
+        date: t.on,
+        // Taken as a new believer: counted like a session.
+        marked: false,
+      })),
+    ),
+    ...marks.map((m) => ({ ...m, believerId: discipleId, marked: true })),
+  ]
+  const mine = mergeTaken(rows).get(discipleId) ?? new Map<string, Taken>()
+  return giftLessons(tracked, mine, (t) => t.byReport)
 }

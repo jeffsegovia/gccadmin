@@ -22,6 +22,15 @@ describe('mergeTaken', () => {
       marked: true,
     })
   })
+  it('takes a lesson marked without a day, and a known day over none', () => {
+    const got = mergeTaken([
+      { believerId: 'a', lessonId: 'l1', date: null, marked: true },
+      { believerId: 'a', lessonId: 'l2', date: null, marked: true },
+      { believerId: 'a', lessonId: 'l2', date: d('2026-11-20'), marked: false },
+    ]).get('a')
+    expect(got?.get('l1')).toEqual({ on: null, byReport: false, marked: true })
+    expect(got?.get('l2')?.on).toEqual(d('2026-11-20'))
+  })
   it('keeps believers apart', () => {
     const got = mergeTaken([
       { believerId: 'a', lessonId: 'l1', date: d('2026-11-20'), marked: false },

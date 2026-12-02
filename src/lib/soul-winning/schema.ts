@@ -60,3 +60,10 @@ export const listSoulWinningSchema = z.object({
 /** Sessions and believers a page, as v2 paged its tables. */
 export const SOUL_PAGE = 25
 export type SoulWinningSearch = z.infer<typeof listSoulWinningSchema>
+
+/** The day a lesson of The Gift was taken, when marked: optional, since a
+ * lesson taken long ago may have no known day. */
+export const giftDay = z
+  .union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+  .nullable()
+  .optional()

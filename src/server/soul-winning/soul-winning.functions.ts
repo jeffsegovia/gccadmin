@@ -10,6 +10,7 @@ import {
   inArray,
   lt,
   notExists,
+  notInArray,
   or,
   sql,
 } from 'drizzle-orm'
@@ -21,6 +22,7 @@ import {
   disciples,
   lessonSeries,
   lessons,
+  newBelieverLessons,
   newBelievers,
   soulWinningNewBelievers,
   soulWinningReports,
@@ -33,7 +35,8 @@ import {
 import type { Access } from '@/server/auth/access.server'
 import {
   attendeeChoices,
-  lessonChoices,
+  requireSessionLesson,
+  sessionLessonChoices,
   rangeBounds,
 } from '@/server/cell-reports/cell-reports.server'
 import {
@@ -41,7 +44,9 @@ import {
   listAssistants,
   listLeaders,
 } from '@/server/disciples/disciples.queries'
-import { fromLocalInput } from '@/lib/dates'
+import { dayToDate, fromLocalInput } from '@/lib/dates'
+import { giftLessons } from '@/lib/soul-winning/taken'
+import type { Taken } from '@/lib/soul-winning/taken'
 import {
   lessonsTakenBy,
   trackedLessons,
@@ -52,6 +57,7 @@ import {
   newBelieverSchema,
   soulWinningSchema,
   SOUL_PAGE,
+  giftDay,
 } from '@/lib/soul-winning/schema'
 
 const leader = alias(disciples, 'leader')
@@ -235,27 +241,24 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
           ])
         : [
             [],
-            new Map<string, Map<string, Date>>(),
+            new Map<string, Map<string, Taken>>(),
             everyone ? await listLeaders() : [],
             [],
           ]
-    const shownLessons = data.lessons
-      ? allLessons.filter((l) => l.kind === data.lessons)
-      : allLessons
 
     return {
       stats,
       sessions,
       souls: souls.map((s) => {
-        const mine = taken.get(s.id) ?? new Map<string, Date>()
+        const mine = taken.get(s.id) ?? new Map<string, Taken>()
         return {
           ...s,
-          taken: shownLessons.filter((l) => mine.has(l.id)).map((l) => l.id),
+          taken: allLessons.filter((l) => mine.has(l.id)).map((l) => l.id),
           complete:
             allLessons.length > 0 && allLessons.every((l) => mine.has(l.id)),
         }
       }),
-      lessons: shownLessons,
+      lessons: allLessons,
       page,
       total: counted.n,
       leaders,
@@ -319,7 +322,7 @@ export const getNewBeliever = createServerFn({ method: 'GET' })
       trackedLessons(),
       lessonsTakenBy([data.id]),
     ])
-    const mine = taken.get(data.id) ?? new Map<string, Date>()
+    const mine = taken.get(data.id) ?? new Map<string, Taken>()
     // v2: anyone in the believer's network can handle them.
     const handlers = (
       await attendeeChoices({ leaderId: b.networkLeaderId })
@@ -328,10 +331,8 @@ export const getNewBeliever = createServerFn({ method: 'GET' })
       ...b,
       handlers,
       sessions,
-      lessons: all.map((l) => ({
-        ...l,
-        takenOn: mine.get(l.id)?.toISOString() ?? null,
-      })),
+      // From a session they were at: a mark can't undo that.
+      lessons: giftLessons(all, mine, (t) => t.byReport),
       complete: all.length > 0 && all.every((l) => mine.has(l.id)),
     }
   })
@@ -344,7 +345,7 @@ export const getSoulWinningFormOptions = createServerFn({ method: 'GET' })
       ? (data.leaderId ?? access.disciple?.id)
       : access.disciple?.id
     const [allLessons, leaders, assistants, believers] = await Promise.all([
-      lessonChoices(),
+      sessionLessonChoices(),
       access.isAdmin ? listLeaders() : Promise.resolve([]),
       listAssistants(leaderId),
       leaderId
@@ -387,6 +388,7 @@ export const createSoulWinning = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const access = await requireAccess()
     const leaderId = owner(access, data.networkLeaderId)
+    await requireSessionLesson(data.lessonId)
     const assistantId = data.assistantLeaderId || null
     return db.transaction(async (tx) => {
       const made = await tx
@@ -427,6 +429,7 @@ export const createConsolidation = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const access = await requireAccess()
     const leaderId = owner(access, data.networkLeaderId)
+    await requireSessionLesson(data.lessonId)
     return db.transaction(async (tx) => {
       const [report] = await tx
         .insert(soulWinningReports)
@@ -545,6 +548,53 @@ export const updateNewBeliever = createServerFn({ method: 'POST' })
           : {}),
       })
       .where(eq(newBelievers.id, data.id))
+  })
+
+/** The lessons of The Gift a leader or admin marks as taken by a new
+ * believer without a session report (one taught before The Gift was
+ * tracked, or never reported). `lessonIds` is every marked lesson: new ones
+ * are taken on `takenOn` (optional), earlier marks keep their day, and
+ * lessons left out are unmarked. Lessons from their sessions count either
+ * way. */
+export const setBelieverLessons = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      id: z.string(),
+      lessonIds: z.array(z.string()).max(200),
+      takenOn: giftDay,
+    }),
+  )
+  .handler(async ({ data }) => {
+    const access = await requireAccess()
+    await requireBelieverAccess(access, data.id)
+    const tracked = new Set((await trackedLessons()).map((l) => l.id))
+    const wanted = [...new Set(data.lessonIds)]
+    if (wanted.some((id) => !tracked.has(id)))
+      throw new Error('Only lessons of The Gift can be marked.')
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(newBelieverLessons)
+        .where(
+          and(
+            eq(newBelieverLessons.newBelieverId, data.id),
+            wanted.length
+              ? notInArray(newBelieverLessons.lessonId, wanted)
+              : undefined,
+          ),
+        )
+      if (wanted.length)
+        await tx
+          .insert(newBelieverLessons)
+          .values(
+            wanted.map((lessonId) => ({
+              newBelieverId: data.id,
+              lessonId,
+              takenOn: data.takenOn ? dayToDate(data.takenOn) : null,
+              markedById: access.disciple?.id ?? null,
+            })),
+          )
+          .onConflictDoNothing()
+    })
   })
 
 export const deleteNewBeliever = createServerFn({ method: 'POST' })

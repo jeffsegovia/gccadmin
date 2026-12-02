@@ -173,11 +173,14 @@ async function main() {
     lessonIds.push(l.id)
   }
 
-  // The series new believers are tracked against (v2: by series title).
+  // The Gift: the series soul winning and consolidation teach from, and
+  // the lessons new believers are tracked against (by series title).
   const swLessons: Record<string, Array<string>> = {}
   for (const [title, names] of [
-    ['Soul-Winning', ['The Gospel', 'Assurance of Salvation']],
-    ['Consolidation', ['New Life', 'Prayer', 'The Church']],
+    [
+      'The Gift',
+      ['The Gospel', 'Assurance of Salvation', 'New Life', 'Prayer'],
+    ],
   ] as const) {
     const [sr] = await db
       .insert(s.lessonSeries)
@@ -267,7 +270,7 @@ async function main() {
     .values({
       venue: 'Plaza Rizal',
       date: at(`${today.toISOString().slice(0, 10)}T16:00`),
-      lessonId: swLessons['Soul-Winning'][0],
+      lessonId: swLessons['The Gift'][0],
       networkLeaderId: mark,
       assistantLeaderId: joshua,
     })
@@ -290,8 +293,8 @@ async function main() {
   }
   // Follow-ups: Liam has taken a few more lessons than Grace.
   for (const [i, lessonId] of [
-    swLessons['Soul-Winning'][1],
-    swLessons.Consolidation[0],
+    swLessons['The Gift'][1],
+    swLessons['The Gift'][2],
   ].entries()) {
     const [r] = await db
       .insert(s.soulWinningReports)

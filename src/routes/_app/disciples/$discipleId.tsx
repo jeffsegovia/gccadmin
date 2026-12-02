@@ -10,6 +10,7 @@ import {
   ArrowUpToLine,
   Ellipsis,
   Link2,
+  ListChecks,
   Pencil,
   Phone,
   Power,
@@ -35,8 +36,9 @@ import { PendingButton } from '@/components/pending-button'
 import { FormField } from '@/components/form-field'
 import { LinkAccountDialog } from '@/components/leaders/link-account-dialog'
 import { DateTile } from '@/components/date-tile'
+import { GiftChecklist, GiftList } from '@/components/soul-winning/gift-tracker'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Group, Row, RowChevron } from '@/components/ui/list'
+import { Group, Row, RowChevron, rowClass } from '@/components/ui/list'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,6 +73,7 @@ import {
   getDiscipleFormOptions,
   promoteToPrimary,
   setDiscipleActive,
+  setDiscipleGiftLessons,
   updateDisciple,
 } from '@/server/disciples/disciples.functions'
 import { unlinkLeaderAccount } from '@/server/admin/admin.functions'
@@ -96,6 +99,7 @@ function DisciplePage() {
   const [demoting, setDemoting] = useState(false)
   const [linking, setLinking] = useState(false)
   const [unlinking, setUnlinking] = useState(false)
+  const [tracking, setTracking] = useState(false)
 
   const run = async (work: () => Promise<unknown>, done: string) => {
     try {
@@ -108,6 +112,8 @@ function DisciplePage() {
   }
 
   const leaderOf = d.handledByName ?? d.leaderName
+  const first = d.name.split(' ')[0]
+  const giftDone = data.gift.filter((l) => l.taken).length
   const details: Array<[string, string]> = [
     ['Gender', GENDER[d.gender]],
     ['Birthday', `${longDay(d.birthdate)} · ${ageOn(d.birthdate)}`],
@@ -297,6 +303,36 @@ function DisciplePage() {
             )}
           </Section>
 
+          <Section title={`The Gift · ${giftDone} of ${data.gift.length}`}>
+            {data.gift.length === 0 ? (
+              <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                No lesson series titled The Gift in Lessons yet.
+              </p>
+            ) : (
+              <>
+                <GiftList lessons={data.gift} />
+                {data.canEdit && (
+                  <div className="flex flex-col overflow-hidden rounded-xl bg-muted/40">
+                    <button
+                      type="button"
+                      className={rowClass}
+                      onClick={() => setTracking(true)}
+                    >
+                      <ListChecks
+                        aria-hidden="true"
+                        className="size-4 text-muted-foreground"
+                      />
+                      <span className="flex-1 text-sm font-medium">
+                        Mark lessons taken
+                      </span>
+                      <RowChevron />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </Section>
+
           <Section title={`Cell groups · ${data.cellGroupTotal}`}>
             {data.recent.length === 0 ? (
               <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
@@ -397,6 +433,33 @@ function DisciplePage() {
           lastOpenedAt={data.portal?.lastOpenedAt ?? null}
         />
       )}
+
+      <ResponsiveDialog open={tracking} onOpenChange={setTracking}>
+        <ResponsiveDialogContent className="sm:max-w-lg">
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>The Gift</ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              {giftDone} of {data.gift.length} lessons taken
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+          {tracking && (
+            <GiftChecklist
+              name={first}
+              lessons={data.gift}
+              lockedLabel="As a new believer"
+              intro={`Tick the lessons of The Gift ${first} has already taken.`}
+              onCancel={() => setTracking(false)}
+              onSave={async (lessonIds, takenOn) => {
+                await setDiscipleGiftLessons({
+                  data: { id: d.id, lessonIds, takenOn },
+                })
+                setTracking(false)
+                await router.invalidate()
+              }}
+            />
+          )}
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
 
       <ResponsiveDialog open={editing} onOpenChange={setEditing}>
         <ResponsiveDialogContent className="sm:max-w-2xl">

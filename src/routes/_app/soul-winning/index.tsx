@@ -120,18 +120,6 @@ function SoulWinningPage() {
             }),
         }))
       : []),
-    ...(view === 'souls' && search.lessons
-      ? [
-          {
-            key: 'lessons',
-            label:
-              search.lessons === 'soul-winning'
-                ? 'Soul Winning lessons'
-                : 'Consolidation lessons',
-            clear: () => set({ lessons: undefined }),
-          },
-        ]
-      : []),
   ]
   const track = (id: string) =>
     set({ view: 'souls', type: undefined, session: id, q: undefined })
@@ -232,7 +220,6 @@ function SoulWinningPage() {
             leader: undefined,
             wonBy: undefined,
             memberType: undefined,
-            lessons: undefined,
           })
         }
       >
@@ -266,7 +253,6 @@ function SoulWinningPage() {
           leader: search.leader,
           wonBy: search.wonBy,
           memberType: search.memberType,
-          lessons: search.lessons,
         }}
         onApply={(f) =>
           set({
@@ -274,7 +260,6 @@ function SoulWinningPage() {
             leader: f.leader,
             wonBy: f.wonBy,
             memberType: f.memberType,
-            lessons: f.lessons,
           })
         }
         believers={view === 'souls'}
@@ -501,7 +486,7 @@ function SoulWinningPage() {
                         <th
                           key={l.id}
                           scope="col"
-                          title={`${l.seriesTitle}: ${l.title}`}
+                          title={l.title}
                           className="w-28 max-w-28 px-2 py-2.5 text-center text-xs font-medium"
                         >
                           <span className="block truncate">{l.title}</span>

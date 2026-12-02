@@ -1,10 +1,16 @@
 import { randomBytes } from 'node:crypto'
 import { createServerFn } from '@tanstack/react-start'
-import { and, count, desc, eq, ilike, inArray } from 'drizzle-orm'
+import { and, count, desc, eq, ilike, inArray, notInArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
-import { missingLessons } from '@/server/soul-winning/believers.server'
 import {
+  giftOfDisciple,
+  missingLessons,
+  trackedLessons,
+} from '@/server/soul-winning/believers.server'
+import { giftDay } from '@/lib/soul-winning/schema'
+import {
+  discipleLessons,
   disciplePortalLinks,
   disciples,
   lessonSeries,
@@ -105,8 +111,8 @@ export const getDiscipleDetail = createServerFn({ method: 'GET' })
       !!mine && (d.leaderId === mine || d.handledById === mine)
     if (!seesEveryone(access) && !inMyNetwork && d.id !== mine)
       throw new AccessError('This disciple is in another network.')
-    const [history, recent, taken, handled, counts, portal] = await Promise.all(
-      [
+    const [history, recent, taken, handled, counts, portal, gift] =
+      await Promise.all([
         attendanceHistory(d.id),
         recentCellGroups(d.id),
         lessonsTaken(d.id),
@@ -115,8 +121,8 @@ export const getDiscipleDetail = createServerFn({ method: 'GET' })
           : Promise.resolve([]),
         cellGroupCount(d.id),
         portalLinkOf(d.id),
-      ],
-    )
+        giftOfDisciple(d.id),
+      ])
     return {
       disciple: {
         ...d,
@@ -126,6 +132,7 @@ export const getDiscipleDetail = createServerFn({ method: 'GET' })
       history,
       recent,
       lessonsTaken: taken,
+      gift,
       handled,
       cellGroupTotal: counts.n,
       portal: portal && {
@@ -174,7 +181,7 @@ export const createDisciple = createServerFn({ method: 'POST' })
       const missing = await missingLessons(data.fromNewBelieverId)
       if (missing.length)
         throw new AccessError(
-          `They can become a disciple once every soul-winning and consolidation lesson is taken (${missing.length} to go).`,
+          `They can become a disciple once every lesson of The Gift is taken (${missing.length} to go).`,
         )
     }
     const [created] = await db
@@ -204,6 +211,51 @@ export const updateDisciple = createServerFn({ method: 'POST' })
     const values: Partial<typeof disciples.$inferInsert> = valuesOf(data)
     if (access.isAdmin && data.leaderId) values.leaderId = data.leaderId
     await db.update(disciples).set(values).where(eq(disciples.id, data.id))
+  })
+
+/** The Gift for an existing disciple: the lessons a leader or admin marks
+ * as taken. `lessonIds` is every marked lesson: new ones are taken on
+ * `takenOn` (optional), earlier marks keep their day, and lessons left out
+ * are unmarked. Those taken as a new believer count either way. */
+export const setDiscipleGiftLessons = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      id: z.string(),
+      lessonIds: z.array(z.string()).max(200),
+      takenOn: giftDay,
+    }),
+  )
+  .handler(async ({ data }) => {
+    const access = await requireAccess()
+    await requireCanEditDisciple(access, data.id)
+    const tracked = new Set((await trackedLessons()).map((l) => l.id))
+    const wanted = [...new Set(data.lessonIds)]
+    if (wanted.some((id) => !tracked.has(id)))
+      throw new Error('Only lessons of The Gift can be marked.')
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(discipleLessons)
+        .where(
+          and(
+            eq(discipleLessons.discipleId, data.id),
+            wanted.length
+              ? notInArray(discipleLessons.lessonId, wanted)
+              : undefined,
+          ),
+        )
+      if (wanted.length)
+        await tx
+          .insert(discipleLessons)
+          .values(
+            wanted.map((lessonId) => ({
+              discipleId: data.id,
+              lessonId,
+              takenOn: data.takenOn ? dayToDate(data.takenOn) : null,
+              markedById: access.disciple?.id ?? null,
+            })),
+          )
+          .onConflictDoNothing()
+    })
   })
 
 export const setDiscipleActive = createServerFn({ method: 'POST' })

@@ -3,7 +3,7 @@ import { DateTile } from '@/components/date-tile'
 import { RowChevron, rowClass } from '@/components/ui/list'
 import { useEffect, useState } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
-import { Pencil, Trash2, UserPlus } from 'lucide-react'
+import { ListChecks, Pencil, Trash2, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import {
@@ -23,13 +23,14 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { GENDER, MEMBER_TYPE, options } from '@/lib/labels'
-import { shortDate } from '@/lib/dates'
+import { manilaDay, shortDate } from '@/lib/dates'
 import { messageOf } from '@/lib/errors'
 import { newBelieverSchema } from '@/lib/soul-winning/schema'
 import type { NewBelieverInput } from '@/lib/soul-winning/schema'
 import {
   deleteNewBeliever,
   getNewBeliever,
+  setBelieverLessons,
   updateNewBeliever,
 } from '@/server/soul-winning/soul-winning.functions'
 
@@ -46,7 +47,9 @@ export function BelieverSheet({
 }) {
   const router = useRouter()
   const [b, setB] = useState<Believer | null>(null)
-  const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view')
+  const [mode, setMode] = useState<'view' | 'edit' | 'lessons' | 'delete'>(
+    'view',
+  )
 
   useEffect(() => {
     setB(null)
@@ -73,7 +76,9 @@ export function BelieverSheet({
           <ResponsiveDialogTitle>
             {mode === 'edit'
               ? 'Edit new believer'
-              : (b?.name ?? 'New believer')}
+              : mode === 'lessons'
+                ? 'Mark lessons taken'
+                : (b?.name ?? 'New believer')}
           </ResponsiveDialogTitle>
           {b && mode === 'view' && (
             <ResponsiveDialogDescription>
@@ -93,6 +98,16 @@ export function BelieverSheet({
           </div>
         ) : mode === 'edit' ? (
           <EditBeliever
+            b={b}
+            onCancel={() => setMode('view')}
+            onSaved={async () => {
+              setB(await getNewBeliever({ data: { id: b.id } }))
+              setMode('view')
+              await router.invalidate()
+            }}
+          />
+        ) : mode === 'lessons' ? (
+          <MarkLessons
             b={b}
             onCancel={() => setMode('view')}
             onSaved={async () => {
@@ -165,7 +180,9 @@ export function BelieverSheet({
                           l.takenOn ? 'text-muted-foreground' : 'text-caution',
                         )}
                       >
-                        {l.takenOn ? shortDate(l.takenOn) : 'Not yet'}
+                        {l.takenOn
+                          ? `${shortDate(l.takenOn)}${l.byReport ? '' : ' · marked'}`
+                          : 'Not yet'}
                       </span>
                     </li>
                   ))}
@@ -246,6 +263,22 @@ export function BelieverSheet({
 
             {/* The rest as rows (as in Osamu), not a pair of buttons. */}
             <div className="flex flex-col overflow-hidden rounded-xl bg-muted/40 [&>*+*]:border-t">
+              {b.lessons.length > 0 && (
+                <button
+                  type="button"
+                  className={rowClass}
+                  onClick={() => setMode('lessons')}
+                >
+                  <ListChecks
+                    aria-hidden="true"
+                    className="size-4 text-muted-foreground"
+                  />
+                  <span className="flex-1 text-sm font-medium">
+                    Mark lessons taken
+                  </span>
+                  <RowChevron />
+                </button>
+              )}
               <button
                 type="button"
                 className={rowClass}
@@ -277,6 +310,124 @@ export function BelieverSheet({
 }
 
 const GROUPS = options(MEMBER_TYPE)
+
+/** Lessons of The Gift taken without a session report (taught before it
+ * was tracked, or never reported): tick them, with the day. A lesson from
+ * one of their sessions is ticked already and stays so. */
+function MarkLessons({
+  b,
+  onCancel,
+  onSaved,
+}: {
+  b: Believer
+  onCancel: () => void
+  onSaved: () => Promise<void>
+}) {
+  const [picked, setPicked] = useState(
+    () => new Set(b.lessons.filter((l) => l.marked).map((l) => l.id)),
+  )
+  const [takenOn, setTakenOn] = useState(manilaDay())
+  const [pending, setPending] = useState(false)
+  const adding = b.lessons.some(
+    (l) => picked.has(l.id) && !l.marked && !l.byReport,
+  )
+  return (
+    <form
+      noValidate
+      className="flex min-w-0 flex-col gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (adding && !takenOn) return toast.error('Pick the day they took it')
+        setPending(true)
+        try {
+          await setBelieverLessons({
+            data: {
+              id: b.id,
+              lessonIds: [...picked],
+              takenOn: takenOn || manilaDay(),
+            },
+          })
+          toast.success('Lessons saved')
+          await onSaved()
+        } catch (err) {
+          toast.error(messageOf(err))
+        } finally {
+          setPending(false)
+        }
+      }}
+    >
+      <p className="text-sm text-muted-foreground">
+        Tick the lessons {b.name.split(' ')[0]} has taken without a session
+        report. Lessons from their sessions count already.
+      </p>
+      <div className="flex flex-col overflow-hidden rounded-xl border [&>*+*]:border-t">
+        {b.lessons.map((l) => {
+          const on = l.byReport || picked.has(l.id)
+          return (
+            <button
+              key={l.id}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              disabled={l.byReport}
+              onClick={() => {
+                const next = new Set(picked)
+                if (picked.has(l.id)) next.delete(l.id)
+                else next.add(l.id)
+                setPicked(next)
+              }}
+              className={cn(
+                'flex min-h-12 min-w-0 items-center gap-3 px-3 py-2 text-left',
+                on && 'bg-covered/8',
+                l.byReport && 'cursor-default',
+              )}
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="break-words font-medium">{l.title}</span>
+                {l.takenOn && (l.byReport || l.marked) && (
+                  <span className="text-xs text-muted-foreground">
+                    {l.byReport ? 'From a session' : 'Marked'} ·{' '}
+                    {shortDate(l.takenOn)}
+                  </span>
+                )}
+              </span>
+              <CheckMark on={on} />
+            </button>
+          )
+        })}
+      </div>
+      {adding && (
+        <FormField
+          label="Taken on"
+          htmlFor="nb-taken-on"
+          hint="For the lessons you just ticked."
+        >
+          <Input
+            id="nb-taken-on"
+            type="date"
+            value={takenOn}
+            max={manilaDay()}
+            onChange={(e) => setTakenOn(e.target.value)}
+          />
+        </FormField>
+      )}
+      <DialogActions>
+        <Button
+          type="button"
+          variant="secondary"
+          size="lg"
+          onClick={onCancel}
+          disabled={pending}
+        >
+          Cancel
+        </Button>
+        <SubmitButton size="lg" pending={pending}>
+          Save
+        </SubmitButton>
+      </DialogActions>
+    </form>
+  )
+}
 
 function EditBeliever({
   b,

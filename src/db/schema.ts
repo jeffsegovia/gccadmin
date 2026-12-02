@@ -341,6 +341,30 @@ export const emailLogs = pgTable(
   (t) => [index('EmailLog_kind_key_sentAt_idx').on(t.kind, t.key, t.sentAt)],
 )
 
+/** A lesson of The Gift marked as taken by a new believer without a
+ * session report (migrations/0005). `takenOn` is a calendar day. */
+export const newBelieverLessons = pgTable(
+  'NewBelieverLesson',
+  {
+    id: id(),
+    newBelieverId: text('newBelieverId')
+      .notNull()
+      .references(() => newBelievers.id, { onDelete: 'cascade' }),
+    lessonId: text('lessonId')
+      .notNull()
+      .references(() => lessons.id, { onDelete: 'cascade' }),
+    takenOn: timestamp('takenOn', { precision: 3 }).notNull(),
+    markedById: text('markedById'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('NewBelieverLesson_newBelieverId_lessonId_key').on(
+      t.newBelieverId,
+      t.lessonId,
+    ),
+  ],
+)
+
 export type Disciple = typeof disciples.$inferSelect
 export type Gender = (typeof gender.enumValues)[number]
 export type MemberType = (typeof memberType.enumValues)[number]

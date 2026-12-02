@@ -3,10 +3,12 @@ import { db } from '@/db'
 import {
   lessonSeries,
   lessons,
+  newBelieverLessons,
   soulWinningNewBelievers,
   soulWinningReports,
 } from '@/db/schema'
 import { GIFT_SERIES } from '@/lib/soul-winning/lessons'
+import { mergeTaken } from '@/lib/soul-winning/taken'
 
 /** The lessons a new believer takes before becoming a disciple: those of
  * The Gift, in the order they were added. */
@@ -20,29 +22,36 @@ export async function trackedLessons() {
 }
 
 /** Each believer's lessons taken: the lesson of every session they were
- * part of, with the first date they took it. */
+ * part of, and the lessons a leader marked as taken, each once with the
+ * first date they took it. */
 export async function lessonsTakenBy(ids: ReadonlyArray<string>) {
-  const taken = new Map<string, Map<string, Date>>()
-  if (ids.length === 0) return taken
-  const rows = await db
-    .select({
-      believerId: soulWinningNewBelievers.newBelieverId,
-      lessonId: soulWinningReports.lessonId,
-      date: soulWinningReports.date,
-    })
-    .from(soulWinningNewBelievers)
-    .innerJoin(
-      soulWinningReports,
-      eq(soulWinningReports.id, soulWinningNewBelievers.reportId),
-    )
-    .where(inArray(soulWinningNewBelievers.newBelieverId, [...ids]))
-  for (const r of rows) {
-    const mine = taken.get(r.believerId) ?? new Map<string, Date>()
-    const had = mine.get(r.lessonId)
-    if (!had || r.date < had) mine.set(r.lessonId, r.date)
-    taken.set(r.believerId, mine)
-  }
-  return taken
+  if (ids.length === 0) return mergeTaken([])
+  const [fromReports, marks] = await Promise.all([
+    db
+      .select({
+        believerId: soulWinningNewBelievers.newBelieverId,
+        lessonId: soulWinningReports.lessonId,
+        date: soulWinningReports.date,
+      })
+      .from(soulWinningNewBelievers)
+      .innerJoin(
+        soulWinningReports,
+        eq(soulWinningReports.id, soulWinningNewBelievers.reportId),
+      )
+      .where(inArray(soulWinningNewBelievers.newBelieverId, [...ids])),
+    db
+      .select({
+        believerId: newBelieverLessons.newBelieverId,
+        lessonId: newBelieverLessons.lessonId,
+        date: newBelieverLessons.takenOn,
+      })
+      .from(newBelieverLessons)
+      .where(inArray(newBelieverLessons.newBelieverId, [...ids])),
+  ])
+  return mergeTaken([
+    ...fromReports.map((r) => ({ ...r, marked: false })),
+    ...marks.map((r) => ({ ...r, marked: true })),
+  ])
 }
 
 /** As in v2, a believer becomes a disciple only once they have taken every

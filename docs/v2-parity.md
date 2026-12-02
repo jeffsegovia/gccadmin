@@ -18,8 +18,9 @@ back or kept on purpose, with the reason.
       "Found N", added date, copy link, download, Back to its tab.
 - [x] GCC Links in More (Facebook, YouTube, Spotify).
 - [x] New believers: lesson tracking table, edit, delete, promote only
-      after every lesson, filters (leader, won by, member type, lesson
-      view), Track from a session.
+      after every lesson, filters (leader, won by, member type), Track
+      from a session. v2's lesson view (Soul-Winning or Consolidation) is
+      gone with those series: see Kept on purpose.
 - [x] Dashboard numbers: soul winning year to date, cell groups with an
       assistant, disciples leading cell groups.
 - [x] Words as v2 used them: Member Type (not Group), Process Level (not
@@ -66,5 +67,9 @@ back or kept on purpose, with the reason.
 - Insights as its own page, and Home: asked for. v2's dashboard widgets
   live there.
 - Disciple portal, quick add, birthdays: added, nothing of v2 removed.
+- Soul winning and consolidation teach from The Gift only, and new
+  believers are tracked against its lessons, not v2's Soul-Winning and
+  Consolidation series: asked for. With one series, v2's lesson view
+  filter had nothing to choose between, so it went.
 - Unused in v2 (built but never shown): the announcement dialog, the "No
   Cell Reports" alert dialogs. Not brought back.

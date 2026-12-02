@@ -51,7 +51,7 @@ export function PortalLessonsForm({
   const [allowCustom, setAllowCustom] = useState(value.allowCustom)
   const [pending, setPending] = useState(false)
   const everyOn = series.length > 0 && series.every((s) => shown.has(s.id))
-  // Sessions only teach from The Gift, Soul-Winning and Consolidation.
+  // Sessions only teach from The Gift.
   const noSessionSeries =
     series.some((s) => isSessionSeries(s.title)) &&
     !series.some((s) => shown.has(s.id) && isSessionSeries(s.title))
@@ -160,8 +160,8 @@ export function PortalLessonsForm({
         ) : (
           noSessionSeries && (
             <p className="px-0.5 text-xs text-destructive">
-              With The Gift, Soul-Winning and Consolidation off, {first} can’t
-              report soul winning or consolidation.
+              With The Gift off, {first} can’t report soul winning or
+              consolidation.
             </p>
           )
         )}

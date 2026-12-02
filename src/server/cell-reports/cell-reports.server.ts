@@ -283,8 +283,7 @@ export async function lessonChoices(
 }
 
 /** The lessons a soul-winning or consolidation session can pick: those of
- * The Gift, Soul-Winning and Consolidation series (within `seriesIds`, a
- * disciple portal's choice, when given). */
+ * The Gift (within `seriesIds`, a disciple portal's choice, when given). */
 export async function sessionLessonChoices(
   opts: { seriesIds?: ReadonlyArray<string> | null } = {},
 ) {
@@ -302,9 +301,7 @@ export async function requireSessionLesson(lessonId: string) {
     .innerJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
     .where(eq(lessons.id, lessonId))
   if (!row || !isSessionSeries(row.seriesTitle))
-    throw new Error(
-      'Choose a lesson from The Gift, Soul-Winning or Consolidation.',
-    )
+    throw new Error('Choose a lesson from The Gift.')
 }
 
 /** The lesson after the one this leader (or assistant) taught last, in

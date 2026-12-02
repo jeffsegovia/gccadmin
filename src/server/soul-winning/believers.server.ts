@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm'
+import { asc, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import {
   lessonSeries,
@@ -6,38 +6,17 @@ import {
   soulWinningNewBelievers,
   soulWinningReports,
 } from '@/db/schema'
+import { GIFT_SERIES } from '@/lib/soul-winning/lessons'
 
-export type LessonView = 'soul-winning' | 'consolidation'
-
-// As in v2, the lessons a new believer goes through are the lessons of the
-// series named Soul-Winning (or Soul Winning) and Consolidation.
-const SERIES: Record<LessonView, Array<string>> = {
-  'soul-winning': ['Soul-Winning', 'Soul Winning'],
-  consolidation: ['Consolidation'],
-}
-
-/** The soul-winning and consolidation lessons, soul winning first. */
-export async function trackedLessons(view?: LessonView) {
-  const titles = view
-    ? SERIES[view]
-    : [...SERIES['soul-winning'], ...SERIES.consolidation]
-  const rows = await db
-    .select({
-      id: lessons.id,
-      title: lessons.title,
-      seriesTitle: lessonSeries.title,
-    })
+/** The lessons a new believer takes before becoming a disciple: those of
+ * The Gift, in the order they were added. */
+export async function trackedLessons() {
+  return db
+    .select({ id: lessons.id, title: lessons.title })
     .from(lessons)
     .innerJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
-    .where(inArray(lessonSeries.title, titles))
+    .where(sql`trim(${lessonSeries.title}) = ${GIFT_SERIES}`)
     .orderBy(asc(lessons.createdAt), asc(lessons.title))
-  const rank = (t: string) => (SERIES.consolidation.includes(t) ? 1 : 0)
-  return rows
-    .map((r) => ({
-      ...r,
-      kind: rank(r.seriesTitle) ? 'consolidation' : 'soul-winning',
-    }))
-    .sort((a, b) => rank(a.seriesTitle) - rank(b.seriesTitle))
 }
 
 /** Each believer's lessons taken: the lesson of every session they were
@@ -66,8 +45,8 @@ export async function lessonsTakenBy(ids: ReadonlyArray<string>) {
   return taken
 }
 
-/** v2 let a believer become a disciple only once they had taken every
- * soul-winning and consolidation lesson. */
+/** As in v2, a believer becomes a disciple only once they have taken every
+ * tracked lesson (now The Gift's). */
 export async function missingLessons(believerId: string) {
   const [all, taken] = await Promise.all([
     trackedLessons(),

@@ -15,12 +15,12 @@ import type { SoulWinningSearch } from '@/lib/soul-winning/schema'
 
 export type SoulFilters = Pick<
   SoulWinningSearch,
-  'mine' | 'leader' | 'wonBy' | 'memberType' | 'lessons'
+  'mine' | 'leader' | 'wonBy' | 'memberType'
 >
 
 /** Soul winning's filters in one sheet: whose, the network leader, and
- * for new believers who won them, their member type and which lessons to
- * track. Applied together with Show results. */
+ * for new believers who won them and their member type. Applied together
+ * with Show results. */
 export function SoulWinningFiltersDialog({
   open,
   onOpenChange,
@@ -135,22 +135,6 @@ export function SoulWinningFiltersDialog({
                   )
                 })}
               </div>
-            </FormField>
-          )}
-          {believers && (
-            <FormField label="Lessons to track">
-              <ChipChoice
-                label="Lessons to track"
-                value={draft.lessons ?? 'all'}
-                onChange={(v) =>
-                  setDraft({ ...draft, lessons: v === 'all' ? undefined : v })
-                }
-                options={[
-                  { value: 'all', label: 'All' },
-                  { value: 'soul-winning', label: 'Soul Winning' },
-                  { value: 'consolidation', label: 'Consolidation' },
-                ]}
-              />
             </FormField>
           )}
         </div>

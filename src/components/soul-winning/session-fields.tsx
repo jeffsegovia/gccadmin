@@ -40,8 +40,8 @@ export function SessionDateTime({
   )
 }
 
-/** The series (The Gift, Soul-Winning or Consolidation), then one of its
- * lessons. A lone series is picked already. */
+/** The series (The Gift), then one of its lessons. A lone series is
+ * picked already. */
 export function SessionLessonFields({
   lessons,
   value,
@@ -78,9 +78,7 @@ export function SessionLessonFields({
             if (id !== seriesId) onChange('')
           }}
           placeholder={
-            series.length === 0
-              ? 'No The Gift, Soul-Winning or Consolidation series'
-              : 'Select series'
+            series.length === 0 ? 'No series titled The Gift' : 'Select series'
           }
           searchPlaceholder="Search series"
           emptyText="No series by that name."

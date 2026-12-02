@@ -64,15 +64,6 @@ export function BelieverSheet({
     }
   }, [id, onClose])
 
-  const groups = b
-    ? (['soul-winning', 'consolidation'] as const)
-        .map((kind) => ({
-          kind,
-          title: kind === 'soul-winning' ? 'Soul winning' : 'Consolidation',
-          lessons: b.lessons.filter((l) => l.kind === kind),
-        }))
-        .filter((g) => g.lessons.length > 0)
-    : []
   const done = b ? b.lessons.filter((l) => l.takenOn).length : 0
 
   return (
@@ -155,39 +146,30 @@ export function BelieverSheet({
               </div>
               {b.lessons.length === 0 ? (
                 <p className="border border-dashed px-3 py-4 text-sm text-muted-foreground rounded-xl">
-                  No Soul-Winning or Consolidation lesson series in Lessons yet.
+                  No lesson series titled The Gift in Lessons yet.
                 </p>
               ) : (
-                groups.map((g) => (
-                  <div key={g.kind} className="flex flex-col gap-1.5">
-                    <span className="text-xs text-muted-foreground">
-                      {g.title}
-                    </span>
-                    <ul className="flex flex-col overflow-hidden rounded-xl bg-muted/40 [&>*+*]:border-t">
-                      {g.lessons.map((l) => (
-                        <li
-                          key={l.id}
-                          className="flex min-h-11 min-w-0 items-center gap-3 px-3.5 py-2 text-sm"
-                        >
-                          <CheckMark on={!!l.takenOn} />
-                          <span className="min-w-0 flex-1 break-words">
-                            {l.title}
-                          </span>
-                          <span
-                            className={cn(
-                              'shrink-0 text-xs',
-                              l.takenOn
-                                ? 'text-muted-foreground'
-                                : 'text-caution',
-                            )}
-                          >
-                            {l.takenOn ? shortDate(l.takenOn) : 'Not yet'}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))
+                <ul className="flex flex-col overflow-hidden rounded-xl bg-muted/40 [&>*+*]:border-t">
+                  {b.lessons.map((l) => (
+                    <li
+                      key={l.id}
+                      className="flex min-h-11 min-w-0 items-center gap-3 px-3.5 py-2 text-sm"
+                    >
+                      <CheckMark on={!!l.takenOn} />
+                      <span className="min-w-0 flex-1 break-words">
+                        {l.title}
+                      </span>
+                      <span
+                        className={cn(
+                          'shrink-0 text-xs',
+                          l.takenOn ? 'text-muted-foreground' : 'text-caution',
+                        )}
+                      >
+                        {l.takenOn ? shortDate(l.takenOn) : 'Not yet'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
 
@@ -257,9 +239,8 @@ export function BelieverSheet({
               </Link>
             ) : (
               <p className="border border-caution/30 bg-caution/10 px-3 py-2 text-[13px] rounded-lg">
-                {b.name.split(' ')[0]} can become a disciple once every
-                soul-winning and consolidation lesson is taken:{' '}
-                {b.lessons.length - done} to go.
+                {b.name.split(' ')[0]} can become a disciple once every lesson
+                of The Gift is taken: {b.lessons.length - done} to go.
               </p>
             )}
 

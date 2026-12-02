@@ -240,9 +240,6 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
             everyone ? await listLeaders() : [],
             [],
           ]
-    const shownLessons = data.lessons
-      ? allLessons.filter((l) => l.kind === data.lessons)
-      : allLessons
 
     return {
       stats,
@@ -251,12 +248,12 @@ export const getSoulWinningPage = createServerFn({ method: 'GET' })
         const mine = taken.get(s.id) ?? new Map<string, Date>()
         return {
           ...s,
-          taken: shownLessons.filter((l) => mine.has(l.id)).map((l) => l.id),
+          taken: allLessons.filter((l) => mine.has(l.id)).map((l) => l.id),
           complete:
             allLessons.length > 0 && allLessons.every((l) => mine.has(l.id)),
         }
       }),
-      lessons: shownLessons,
+      lessons: allLessons,
       page,
       total: counted.n,
       leaders,

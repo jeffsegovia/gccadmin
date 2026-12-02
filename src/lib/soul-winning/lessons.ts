@@ -1,15 +1,10 @@
-// Soul winning and consolidation teach from these series only, matched by
-// their exact title in Lessons (Soul-Winning is spelled both ways, as in
-// v2). Cell group series are for cell reports.
-export const SESSION_SERIES = [
-  'The Gift',
-  'Soul-Winning',
-  'Soul Winning',
-  'Consolidation',
-] as const
+// Soul winning and consolidation teach from The Gift only, matched by its
+// exact title in Lessons, and a new believer takes every one of its
+// lessons before becoming a disciple. Other series are for cell reports.
+export const GIFT_SERIES = 'The Gift'
 
 export function isSessionSeries(title: string): boolean {
-  return (SESSION_SERIES as ReadonlyArray<string>).includes(title.trim())
+  return title.trim() === GIFT_SERIES
 }
 
 type SeriesLesson = {
@@ -19,8 +14,8 @@ type SeriesLesson = {
   seriesTitle: string
 }
 
-/** The series a session can pick from, in SESSION_SERIES order, each with
- * its lessons in the order given. */
+/** The series a session can pick from, each with its lessons in the order
+ * given. */
 export function sessionSeries<T extends SeriesLesson>(
   lessons: ReadonlyArray<T>,
 ): Array<{ id: string; name: string; lessons: Array<T> }> {
@@ -35,7 +30,5 @@ export function sessionSeries<T extends SeriesLesson>(
     s.lessons.push(l)
     by.set(l.seriesId, s)
   }
-  const rank = (name: string) =>
-    (SESSION_SERIES as ReadonlyArray<string>).indexOf(name)
-  return [...by.values()].sort((a, b) => rank(a.name) - rank(b.name))
+  return [...by.values()]
 }

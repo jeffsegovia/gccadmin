@@ -174,7 +174,7 @@ export const createDisciple = createServerFn({ method: 'POST' })
       const missing = await missingLessons(data.fromNewBelieverId)
       if (missing.length)
         throw new AccessError(
-          `They can become a disciple once every soul-winning and consolidation lesson is taken (${missing.length} to go).`,
+          `They can become a disciple once every lesson of The Gift is taken (${missing.length} to go).`,
         )
     }
     const [created] = await db

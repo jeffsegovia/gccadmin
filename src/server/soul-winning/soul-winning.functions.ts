@@ -33,7 +33,8 @@ import {
 import type { Access } from '@/server/auth/access.server'
 import {
   attendeeChoices,
-  lessonChoices,
+  requireSessionLesson,
+  sessionLessonChoices,
   rangeBounds,
 } from '@/server/cell-reports/cell-reports.server'
 import {
@@ -344,7 +345,7 @@ export const getSoulWinningFormOptions = createServerFn({ method: 'GET' })
       ? (data.leaderId ?? access.disciple?.id)
       : access.disciple?.id
     const [allLessons, leaders, assistants, believers] = await Promise.all([
-      lessonChoices(),
+      sessionLessonChoices(),
       access.isAdmin ? listLeaders() : Promise.resolve([]),
       listAssistants(leaderId),
       leaderId
@@ -387,6 +388,7 @@ export const createSoulWinning = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const access = await requireAccess()
     const leaderId = owner(access, data.networkLeaderId)
+    await requireSessionLesson(data.lessonId)
     const assistantId = data.assistantLeaderId || null
     return db.transaction(async (tx) => {
       const made = await tx
@@ -427,6 +429,7 @@ export const createConsolidation = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const access = await requireAccess()
     const leaderId = owner(access, data.networkLeaderId)
+    await requireSessionLesson(data.lessonId)
     return db.transaction(async (tx) => {
       const [report] = await tx
         .insert(soulWinningReports)

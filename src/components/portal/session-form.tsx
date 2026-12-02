@@ -3,8 +3,11 @@ import { Plus, X } from 'lucide-react'
 import { cn } from 'cn'
 import { CheckMark } from '@/components/check-mark'
 import { ChipChoice, FormField } from '@/components/form-field'
-import { PersonCombobox } from '@/components/person-combobox'
 import { DialogActions } from '@/components/responsive-dialog'
+import {
+  SessionDateTime,
+  SessionLessonFields,
+} from '@/components/soul-winning/session-fields'
 import { SubmitButton } from '@/components/submit-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,7 +43,12 @@ export function PortalSessionForm({
   onCancel,
 }: {
   kind: Kind
-  lessons: ReadonlyArray<{ id: string; title: string; seriesTitle: string }>
+  lessons: ReadonlyArray<{
+    id: string
+    title: string
+    seriesId: string
+    seriesTitle: string
+  }>
   believers: ReadonlyArray<{ id: string; name: string }>
   onSubmit: (values: SessionValues) => Promise<void>
   onCancel: () => void
@@ -90,14 +98,7 @@ export function PortalSessionForm({
       }}
     >
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-        <FormField label="Date & time" htmlFor="ps-date">
-          <Input
-            id="ps-date"
-            type="datetime-local"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </FormField>
+        <SessionDateTime id="ps" value={date} onChange={setDate} />
         <FormField label="Venue" htmlFor="ps-venue">
           <Input
             id="ps-venue"
@@ -107,21 +108,11 @@ export function PortalSessionForm({
           />
         </FormField>
       </div>
-      <FormField label="Lesson">
-        <PersonCombobox
-          aria-label="Lesson"
-          people={lessons.map((l) => ({
-            id: l.id,
-            name: l.title,
-            hint: l.seriesTitle,
-          }))}
-          value={lessonId}
-          onChange={setLessonId}
-          placeholder="Select lesson"
-          searchPlaceholder="Search lessons"
-          emptyText="No lesson by that name."
-        />
-      </FormField>
+      <SessionLessonFields
+        lessons={lessons}
+        value={lessonId}
+        onChange={setLessonId}
+      />
 
       {won ? (
         <section aria-label="New believers" className="flex flex-col gap-3">

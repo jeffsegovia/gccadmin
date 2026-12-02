@@ -14,6 +14,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RadioCards } from '@/components/radio-cards'
 import {
+  SessionDateTime,
+  SessionLessonFields,
+} from '@/components/soul-winning/session-fields'
+import {
   consolidationSchema,
   soulWinningSchema,
 } from '@/lib/soul-winning/schema'
@@ -59,12 +63,6 @@ function NewSessionPage() {
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-
-  const lessonPeople = opts.lessons.map((l) => ({
-    id: l.id,
-    name: l.title,
-    hint: l.seriesTitle,
-  }))
 
   return (
     <Page
@@ -155,14 +153,7 @@ function NewSessionPage() {
           </FormField>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="Date and time" htmlFor="sw-date">
-            <Input
-              id="sw-date"
-              type="datetime-local"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </FormField>
+          <SessionDateTime id="sw" value={date} onChange={setDate} />
           <FormField label="Venue" htmlFor="sw-venue">
             <Input
               id="sw-venue"
@@ -172,17 +163,11 @@ function NewSessionPage() {
             />
           </FormField>
         </div>
-        <FormField label="Lesson">
-          <PersonCombobox
-            aria-label="Lesson"
-            people={lessonPeople}
-            value={lessonId}
-            onChange={setLessonId}
-            placeholder="Select lesson"
-            searchPlaceholder="Search lessons"
-            emptyText="No lesson by that name."
-          />
-        </FormField>
+        <SessionLessonFields
+          lessons={opts.lessons}
+          value={lessonId}
+          onChange={setLessonId}
+        />
         <FormField label="Assistant leader" optional>
           <PersonCombobox
             aria-label="Assistant leader"

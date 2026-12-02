@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Group } from '@/components/ui/list'
 import { Switch } from '@/components/ui/switch'
 import { plural } from '@/lib/labels'
+import { isSessionSeries } from '@/lib/soul-winning/lessons'
 import { messageOf } from '@/lib/errors'
 import { savePortalLessons } from '@/server/disciples/disciples.functions'
 
@@ -50,6 +51,10 @@ export function PortalLessonsForm({
   const [allowCustom, setAllowCustom] = useState(value.allowCustom)
   const [pending, setPending] = useState(false)
   const everyOn = series.length > 0 && series.every((s) => shown.has(s.id))
+  // Sessions only teach from The Gift, Soul-Winning and Consolidation.
+  const noSessionSeries =
+    series.some((s) => isSessionSeries(s.title)) &&
+    !series.some((s) => shown.has(s.id) && isSessionSeries(s.title))
   const toggle = (id: string, on: boolean) =>
     setShown((cur) => {
       const next = new Set(cur)
@@ -147,11 +152,18 @@ export function PortalLessonsForm({
           </Group>
         )}
         {/* Soul winning and consolidation always need a GCC lesson. */}
-        {shown.size === 0 && series.length > 0 && (
+        {shown.size === 0 && series.length > 0 ? (
           <p className="px-0.5 text-xs text-destructive">
             With no series on, {first} can’t report soul winning or
             consolidation{allowCustom ? '.' : ', or a cell group.'}
           </p>
+        ) : (
+          noSessionSeries && (
+            <p className="px-0.5 text-xs text-destructive">
+              With The Gift, Soul-Winning and Consolidation off, {first} can’t
+              report soul winning or consolidation.
+            </p>
+          )
         )}
       </fieldset>
 

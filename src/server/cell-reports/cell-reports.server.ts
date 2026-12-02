@@ -32,6 +32,7 @@ import {
   weekStart,
 } from '@/lib/dates'
 import { cellStatusAfter } from '@/lib/cell-reports/status'
+import { isSessionSeries } from '@/lib/soul-winning/lessons'
 import type {
   ReportRange,
   ReportsSearch,
@@ -278,6 +279,31 @@ export async function lessonChoices(
       asc(lessonSeries.title),
       asc(lessons.createdAt),
       asc(lessons.title),
+    )
+}
+
+/** The lessons a soul-winning or consolidation session can pick: those of
+ * The Gift, Soul-Winning and Consolidation series (within `seriesIds`, a
+ * disciple portal's choice, when given). */
+export async function sessionLessonChoices(
+  opts: { seriesIds?: ReadonlyArray<string> | null } = {},
+) {
+  return (await lessonChoices(opts)).filter((l) =>
+    isSessionSeries(l.seriesTitle),
+  )
+}
+
+/** Stops a stale form or a hand-made request from saving a session with a
+ * lesson outside those series. */
+export async function requireSessionLesson(lessonId: string) {
+  const [row] = await db
+    .select({ seriesTitle: lessonSeries.title })
+    .from(lessons)
+    .innerJoin(lessonSeries, eq(lessonSeries.id, lessons.lessonSeriesId))
+    .where(eq(lessons.id, lessonId))
+  if (!row || !isSessionSeries(row.seriesTitle))
+    throw new Error(
+      'Choose a lesson from The Gift, Soul-Winning or Consolidation.',
     )
 }
 

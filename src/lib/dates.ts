@@ -39,6 +39,16 @@ export function weekStart(day: string): string {
   return addDays(day, -dow)
 }
 
+/** The same day `months` months earlier, or that month's last day when
+ * it is shorter (Aug 31 → Feb 28). */
+export function monthsBefore(day: string, months: number): string {
+  const d = dayToDate(monthStart(day))
+  d.setUTCMonth(d.getUTCMonth() - months)
+  const end = monthEnd(dateToDay(d))
+  const wanted = `${end.slice(0, 8)}${day.slice(8)}`
+  return wanted < end ? wanted : end
+}
+
 export function monthStart(day: string): string {
   return `${day.slice(0, 7)}-01`
 }

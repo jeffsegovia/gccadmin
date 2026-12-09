@@ -57,10 +57,16 @@ export function TrendChart({
   const y = (v: number) => PAD.top + plotH - (v / top) * plotH
   const every = Math.max(1, Math.ceil(56 / band))
 
+  // One series needs no legend, and its total is its own value.
+  const single = series.length === 1
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ul
-        className="flex flex-wrap gap-x-4 gap-y-1.5 text-[13px]"
+        className={cn(
+          'flex flex-wrap gap-x-4 gap-y-1.5 text-[13px]',
+          single && 'hidden',
+        )}
         aria-label="Legend"
       >
         {series.map((s) => (
@@ -127,9 +133,11 @@ export function TrendChart({
                 })}
                 {i % every === (n - 1) % every && (
                   <text
-                    x={cx(i)}
+                    // A label too near the right edge ends at it instead
+                    // of being cut off (the last one, on a phone).
+                    x={cx(i) + 22 > width ? width - 2 : cx(i)}
                     y={H - 6}
-                    textAnchor="middle"
+                    textAnchor={cx(i) + 22 > width ? 'end' : 'middle'}
                     className="fill-muted-foreground text-xs"
                   >
                     {l}
@@ -173,10 +181,12 @@ export function TrendChart({
                 <span className="numeric font-medium">{s.values[hover]}</span>
               </span>
             ))}
-            <span className="mt-0.5 flex items-center gap-2 border-t pt-1">
-              <span className="flex-1 text-muted-foreground">Total</span>
-              <span className="numeric font-medium">{totals[hover]}</span>
-            </span>
+            {!single && (
+              <span className="mt-0.5 flex items-center gap-2 border-t pt-1">
+                <span className="flex-1 text-muted-foreground">Total</span>
+                <span className="numeric font-medium">{totals[hover]}</span>
+              </span>
+            )}
           </div>
         )}
       </div>

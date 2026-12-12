@@ -17,7 +17,8 @@ type Row = {
 
 /** Wide screens: cell reports as a table, a week at a time (a full-width
  * label row per week keeps the columns lined up across weeks). Phones use
- * `ReportRow` lists. Headers never wrap. */
+ * `ReportRow` lists. Headers never wrap. The assistant leader has a
+ * column of their own so a long leader name can't truncate them away. */
 export function ReportsTable({
   groups,
   labelGroups = true,
@@ -35,7 +36,7 @@ export function ReportsTable({
       <table
         className={cn(
           'w-full border-collapse text-sm [&_th]:whitespace-nowrap',
-          !compact && 'min-w-[46rem]',
+          !compact && 'min-w-[54rem]',
         )}
       >
         <thead>
@@ -45,6 +46,9 @@ export function ReportsTable({
             </th>
             <th scope="col" className="px-3 py-2.5 font-medium">
               Leader
+            </th>
+            <th scope="col" className="px-3 py-2.5 font-medium">
+              Assistant
             </th>
             <th scope="col" className="px-3 py-2.5 font-medium">
               Lesson
@@ -65,7 +69,7 @@ export function ReportsTable({
             {labelGroups && (
               <tr className="border-t bg-muted/30">
                 <th
-                  colSpan={5}
+                  colSpan={6}
                   scope="colgroup"
                   className="px-4 py-1.5 text-left text-xs font-medium text-muted-foreground"
                 >
@@ -94,13 +98,14 @@ export function ReportsTable({
                     className="block truncate font-medium"
                   >
                     {r.leaderName}
-                    {r.assistantName ? (
-                      <span className="font-normal text-muted-foreground">
-                        {' '}
-                        · with {r.assistantName}
-                      </span>
-                    ) : null}
                   </Link>
+                </td>
+                <td className="max-w-48 px-3 py-2.5">
+                  {r.assistantName ? (
+                    <span className="block truncate">{r.assistantName}</span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
                 </td>
                 <td className="max-w-64 px-3 py-2.5">
                   <span className="flex min-w-0 flex-col">

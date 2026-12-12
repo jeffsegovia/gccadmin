@@ -53,8 +53,6 @@ export const listSoulWinningSchema = z.object({
   /** Believers: who handles them (v2's "Won by"). */
   wonBy: z.string().optional(),
   memberType: z.array(z.enum(memberType.enumValues)).optional(),
-  /** Believers: which lessons to track (v2's View). */
-  lessons: z.enum(['soul-winning', 'consolidation']).optional(),
   /** Believers: only those at one session (v2's Track). */
   session: z.string().optional(),
   page: z.number().int().min(1).optional(),
@@ -62,3 +60,10 @@ export const listSoulWinningSchema = z.object({
 /** Sessions and believers a page, as v2 paged its tables. */
 export const SOUL_PAGE = 25
 export type SoulWinningSearch = z.infer<typeof listSoulWinningSchema>
+
+/** The day a lesson of The Gift was taken, when marked: optional, since a
+ * lesson taken long ago may have no known day. */
+export const giftDay = z
+  .union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+  .nullable()
+  .optional()

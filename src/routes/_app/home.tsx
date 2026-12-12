@@ -8,13 +8,13 @@ import {
   UserRoundX,
   Users,
 } from 'lucide-react'
-import { cn } from 'cn'
 import { Page, Section } from '@/components/shell/page'
 import { RemindButton } from '@/components/remind-button'
 import { BirthdayList } from '@/components/birthday-list'
 import { ReportRow } from '@/components/cell-reports/report-row'
 import { ReportsTable } from '@/components/cell-reports/reports-table'
 import { Pill } from '@/components/status-pill'
+import { TrendChart } from '@/components/insights/trend-chart'
 import { buttonVariants } from '@/components/ui/button'
 import { Group, RowChevron, StatStrip } from '@/components/ui/list'
 import type { StatItem } from '@/components/ui/list'
@@ -58,7 +58,11 @@ function HomePage() {
     .split(' ')[0]
   const monday = weekStart(manilaDay())
   const last = data.sundays.at(-1)
-  const maxSunday = Math.max(1, ...data.sundays.map((s) => s.total))
+  const averageSunday = data.sundays.length
+    ? Math.round(
+        data.sundays.reduce((a, s) => a + s.total, 0) / data.sundays.length,
+      )
+    : 0
   const before = data.sundays.at(-2)
   const change = last && before ? last.total - before.total : null
 
@@ -291,7 +295,7 @@ function HomePage() {
           {data.sundays.length > 0 && (
             <div className="order-2 min-w-0 lg:order-none">
               <Section
-                title={`Sunday attendance · last ${data.sundays.length} weeks`}
+                title="Sunday attendance · last 6 months"
                 action={
                   <Link
                     to="/attendance"
@@ -301,40 +305,28 @@ function HomePage() {
                   </Link>
                 }
               >
-                <div className="flex flex-col gap-2 rounded-xl border bg-card p-4 dark:border-transparent">
-                  <div className="flex h-36 items-end gap-1.5 md:gap-2.5">
-                    {data.sundays.map((s, i) => (
-                      <div
-                        key={s.date}
-                        className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
-                      >
-                        <span
-                          className={cn(
-                            'numeric text-xs',
-                            i === data.sundays.length - 1
-                              ? 'font-semibold text-foreground'
-                              : 'text-muted-foreground max-sm:hidden',
-                          )}
-                        >
-                          {s.total}
-                        </span>
-                        <span
-                          className={cn(
-                            'w-full rounded-t-md',
-                            i === data.sundays.length - 1
-                              ? 'bg-primary'
-                              : 'bg-muted-foreground/40',
-                          )}
-                          style={{
-                            height: `${Math.max(2, (s.total / maxSunday) * 100)}%`,
-                          }}
-                          title={`${shortDay(s.date)}: ${s.total}`}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex justify-between text-xs text-muted-foreground">
-                    <span>{shortDay(data.sundays[0].date)}</span>
+                <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 dark:border-transparent">
+                  <TrendChart
+                    ariaLabel="Sunday service attendance, the last six months"
+                    labels={data.sundays.map((s) => shortDay(s.date))}
+                    series={[
+                      {
+                        key: 'present',
+                        label: 'Present',
+                        color: 'var(--chart-1)',
+                        values: data.sundays.map((s) => s.total),
+                      },
+                    ]}
+                  />
+                  <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>
+                      Average{' '}
+                      <span className="numeric font-medium text-foreground">
+                        {averageSunday}
+                      </span>{' '}
+                      over {data.sundays.length} Sunday
+                      {data.sundays.length === 1 ? '' : 's'}
+                    </span>
                     <span className="font-medium text-foreground">
                       Last Sunday · {last?.total}
                       {change !== null &&

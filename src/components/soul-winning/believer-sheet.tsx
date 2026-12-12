@@ -1,11 +1,9 @@
-import { CheckMark } from '@/components/check-mark'
 import { DateTile } from '@/components/date-tile'
 import { RowChevron, rowClass } from '@/components/ui/list'
 import { useEffect, useState } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
-import { Pencil, Trash2, UserPlus } from 'lucide-react'
+import { ListChecks, Pencil, Trash2, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
-import { cn } from 'cn'
 import {
   DialogActions,
   ResponsiveDialog,
@@ -19,6 +17,7 @@ import { PendingButton } from '@/components/pending-button'
 import { PersonCombobox } from '@/components/person-combobox'
 import { SubmitButton } from '@/components/submit-button'
 import { KindPill } from '@/components/status-pill'
+import { GiftChecklist, GiftList } from '@/components/soul-winning/gift-tracker'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -30,6 +29,7 @@ import type { NewBelieverInput } from '@/lib/soul-winning/schema'
 import {
   deleteNewBeliever,
   getNewBeliever,
+  setBelieverLessons,
   updateNewBeliever,
 } from '@/server/soul-winning/soul-winning.functions'
 
@@ -46,7 +46,9 @@ export function BelieverSheet({
 }) {
   const router = useRouter()
   const [b, setB] = useState<Believer | null>(null)
-  const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view')
+  const [mode, setMode] = useState<'view' | 'edit' | 'lessons' | 'delete'>(
+    'view',
+  )
 
   useEffect(() => {
     setB(null)
@@ -64,16 +66,7 @@ export function BelieverSheet({
     }
   }, [id, onClose])
 
-  const groups = b
-    ? (['soul-winning', 'consolidation'] as const)
-        .map((kind) => ({
-          kind,
-          title: kind === 'soul-winning' ? 'Soul winning' : 'Consolidation',
-          lessons: b.lessons.filter((l) => l.kind === kind),
-        }))
-        .filter((g) => g.lessons.length > 0)
-    : []
-  const done = b ? b.lessons.filter((l) => l.takenOn).length : 0
+  const done = b ? b.lessons.filter((l) => l.taken).length : 0
 
   return (
     <ResponsiveDialog open={!!id} onOpenChange={(o) => !o && onClose()}>
@@ -82,7 +75,9 @@ export function BelieverSheet({
           <ResponsiveDialogTitle>
             {mode === 'edit'
               ? 'Edit new believer'
-              : (b?.name ?? 'New believer')}
+              : mode === 'lessons'
+                ? 'Mark lessons taken'
+                : (b?.name ?? 'New believer')}
           </ResponsiveDialogTitle>
           {b && mode === 'view' && (
             <ResponsiveDialogDescription>
@@ -105,6 +100,22 @@ export function BelieverSheet({
             b={b}
             onCancel={() => setMode('view')}
             onSaved={async () => {
+              setB(await getNewBeliever({ data: { id: b.id } }))
+              setMode('view')
+              await router.invalidate()
+            }}
+          />
+        ) : mode === 'lessons' ? (
+          <GiftChecklist
+            name={b.name.split(' ')[0]}
+            lessons={b.lessons}
+            lockedLabel="From a session"
+            intro={`Tick the lessons ${b.name.split(' ')[0]} has taken without a session report. Lessons from their sessions count already.`}
+            onCancel={() => setMode('view')}
+            onSave={async (lessonIds, takenOn) => {
+              await setBelieverLessons({
+                data: { id: b.id, lessonIds, takenOn },
+              })
               setB(await getNewBeliever({ data: { id: b.id } }))
               setMode('view')
               await router.invalidate()
@@ -155,39 +166,10 @@ export function BelieverSheet({
               </div>
               {b.lessons.length === 0 ? (
                 <p className="border border-dashed px-3 py-4 text-sm text-muted-foreground rounded-xl">
-                  No Soul-Winning or Consolidation lesson series in Lessons yet.
+                  No lesson series titled The Gift in Lessons yet.
                 </p>
               ) : (
-                groups.map((g) => (
-                  <div key={g.kind} className="flex flex-col gap-1.5">
-                    <span className="text-xs text-muted-foreground">
-                      {g.title}
-                    </span>
-                    <ul className="flex flex-col overflow-hidden rounded-xl bg-muted/40 [&>*+*]:border-t">
-                      {g.lessons.map((l) => (
-                        <li
-                          key={l.id}
-                          className="flex min-h-11 min-w-0 items-center gap-3 px-3.5 py-2 text-sm"
-                        >
-                          <CheckMark on={!!l.takenOn} />
-                          <span className="min-w-0 flex-1 break-words">
-                            {l.title}
-                          </span>
-                          <span
-                            className={cn(
-                              'shrink-0 text-xs',
-                              l.takenOn
-                                ? 'text-muted-foreground'
-                                : 'text-caution',
-                            )}
-                          >
-                            {l.takenOn ? shortDate(l.takenOn) : 'Not yet'}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))
+                <GiftList lessons={b.lessons} />
               )}
             </section>
 
@@ -257,14 +239,29 @@ export function BelieverSheet({
               </Link>
             ) : (
               <p className="border border-caution/30 bg-caution/10 px-3 py-2 text-[13px] rounded-lg">
-                {b.name.split(' ')[0]} can become a disciple once every
-                soul-winning and consolidation lesson is taken:{' '}
-                {b.lessons.length - done} to go.
+                {b.name.split(' ')[0]} can become a disciple once every lesson
+                of The Gift is taken: {b.lessons.length - done} to go.
               </p>
             )}
 
             {/* The rest as rows (as in Osamu), not a pair of buttons. */}
             <div className="flex flex-col overflow-hidden rounded-xl bg-muted/40 [&>*+*]:border-t">
+              {b.lessons.length > 0 && (
+                <button
+                  type="button"
+                  className={rowClass}
+                  onClick={() => setMode('lessons')}
+                >
+                  <ListChecks
+                    aria-hidden="true"
+                    className="size-4 text-muted-foreground"
+                  />
+                  <span className="flex-1 text-sm font-medium">
+                    Mark lessons taken
+                  </span>
+                  <RowChevron />
+                </button>
+              )}
               <button
                 type="button"
                 className={rowClass}

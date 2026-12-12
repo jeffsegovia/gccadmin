@@ -18,7 +18,7 @@ import {
   listReports,
   rangeBounds,
 } from '@/server/cell-reports/cell-reports.server'
-import { addDays, dayToDate, manilaDay } from '@/lib/dates'
+import { addDays, dayToDate, manilaDay, monthsBefore } from '@/lib/dates'
 import { awayFromSunday } from '@/server/disciples/disciples.queries'
 import { weekBirthdays } from '@/server/home/birthdays.server'
 
@@ -100,7 +100,7 @@ export const getHome = createServerFn({ method: 'GET' }).handler(async () => {
               : sql`false`,
         ),
       ),
-    // The last 12 Sunday services, with who came.
+    // Every Sunday service of the last six months, with who came.
     db
       .select({
         id: attendances.id,
@@ -118,11 +118,11 @@ export const getHome = createServerFn({ method: 'GET' }).handler(async () => {
       .where(
         and(
           eq(attendances.type, 'SUNDAY_SERVICE'),
+          gte(attendances.date, dayToDate(monthsBefore(today, 6))),
           lt(attendances.date, dayToDate(addDays(today, 1))),
         ),
       )
-      .orderBy(desc(attendances.date))
-      .limit(12),
+      .orderBy(desc(attendances.date)),
     // The next service, or one still open from the last few days.
     db
       .select({
@@ -198,8 +198,16 @@ export const getHome = createServerFn({ method: 'GET' }).handler(async () => {
     leadersReported: reported.size,
     leaderTotal: primaryTotal.n,
     newSouls: souls.n,
+    // A service nobody was marked at (not taken yet, or set up by
+    // mistake) isn't a real count, so it would only pull the trend down.
     sundays: services
-      .map((s) => ({ date: s.date.toISOString(), total: s.members + s.guests }))
+      .map((s) => ({
+        date: s.date.toISOString(),
+        members: s.members,
+        guests: s.guests,
+        total: s.members + s.guests,
+      }))
+      .filter((s) => s.total > 0)
       .reverse(),
     upcoming: upcoming[0]
       ? {

@@ -27,6 +27,8 @@ import {
   attendeeChoices,
   insertReport,
   lessonChoices,
+  requireSessionLesson,
+  sessionLessonChoices,
   suggestedLesson,
 } from '@/server/cell-reports/cell-reports.server'
 import {
@@ -382,7 +384,7 @@ export const getPortalSessionForm = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const row = await discipleFor(data.token)
     const [allLessons, believers] = await Promise.all([
-      lessonChoices({ seriesIds: row.seriesIds }),
+      sessionLessonChoices({ seriesIds: row.seriesIds }),
       db
         .select({ id: newBelievers.id, name: newBelievers.name })
         .from(newBelievers)
@@ -418,6 +420,7 @@ export const createPortalSession = createServerFn({ method: 'POST' })
       throw new Error('Ask your leader to add you to a network first.')
     const leaderId = d.leaderId
     await requirePortalLesson(data.lessonId, row.seriesIds)
+    await requireSessionLesson(data.lessonId)
     if (data.kind === 'SOUL_WINNING' && data.newBelievers.length === 0)
       throw new Error('Add at least one new believer.')
     if (data.kind === 'CONSOLIDATION') {

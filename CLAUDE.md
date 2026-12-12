@@ -10,9 +10,11 @@ README.md for how it's built and deployed.
 - Ask with options and a recommendation (recommended first).
 - Parity with v2 is a rule: no v2 feature is removed. A feature can be
   refactored, optimized or added to.
-- Branches are `feat/*`, `fix/*`, `release/*` or `hotfix/*`, merged into
-  `development` (staging), then `main` (production). Deploys run from
-  GitHub Actions only.
+- Branches are named as in Reviu: `<type>/<kebab-topic>`, with type
+  `feat`, `fix`, `chore`, `docs`, `release` or `hotfix` (e.g.
+  `feat/assistant-leader-column`). Branch off `main` (`development` is
+  often behind), merge into `development` (staging), then `main`
+  (production). Deploys run from GitHub Actions only.
 - Emails go out on a mutation or an opt-in button, as in Reviu; never on
   a schedule (no cron). Copies in `src/lib/email/templates.ts` are signed
   off by Jeff before they change.

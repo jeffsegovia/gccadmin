@@ -8,8 +8,9 @@ export const attendeesText = (n: number) =>
   `${n} ${n === 1 ? 'attendee' : 'attendees'}`
 
 /** A cell group report in a list (Home, Cell reports), in two lines as in
- * Osamu: who led it (and with whom), then the lesson and how many came,
- * its kind at the end. A custom lesson says so; a GCC lesson is the
+ * Osamu: who led it, then the assistant (first, so a long lesson title
+ * truncates instead of them), the lesson and how many came, its kind at
+ * the end. A custom lesson says so; a GCC lesson is the
  * norm and says nothing. */
 export function ReportRow({
   r,
@@ -36,16 +37,9 @@ export function ReportRow({
     >
       <DateTile date={r.date} instant />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium">
-          {r.leaderName}
-          {r.assistantName ? (
-            <span className="font-normal text-muted-foreground">
-              {' '}
-              · with {r.assistantName}
-            </span>
-          ) : null}
-        </span>
+        <span className="truncate font-medium">{r.leaderName}</span>
         <span className="truncate text-xs text-muted-foreground">
+          {r.assistantName ? `with ${r.assistantName} · ` : ''}
           {lesson} · {attendeesText(r.attendees)}
         </span>
       </span>

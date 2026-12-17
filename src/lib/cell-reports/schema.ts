@@ -16,22 +16,55 @@ export const cellReportSchema = z
     }),
     lessonId: z.string().optional(),
     lessonTitle: z.string().trim().max(200).optional(),
+    // A GCC lesson's references come with the lesson, as an admin (or v2)
+    // saved them: up to 12, and older ones may be longer than a custom
+    // lesson's limit. Only a custom lesson's own references are held to
+    // that limit (below), so picking a lesson never blocks the form.
     scriptureReferences: z
-      .array(z.string().trim().min(1).max(80))
-      .max(10)
-      .default([]),
+      .array(z.string().trim())
+      .max(50)
+      .default([])
+      .transform((refs) => refs.filter(Boolean)),
     assistantId: z.string().optional(),
     leaderId: z.string().optional(),
     attendees: z
       .array(z.string())
       .min(1, { message: 'Tick at least one person who came' }),
-    worship: z.array(z.string().trim().min(1).max(120)).max(10).default([]),
-    work: z.array(z.string().trim().min(1).max(200)).max(10).default([]),
+    worship: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(120, { message: 'Keep each song to 120 characters' }),
+      )
+      .max(10, { message: 'Up to 10 songs' })
+      .default([]),
+    work: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(200, { message: 'Keep each plan to 200 characters' }),
+      )
+      .max(10, { message: 'Up to 10 plans' })
+      .default([]),
   })
   .refine((v) => !!v.lessonId || !!v.lessonTitle?.trim(), {
     message: 'Lesson is required',
     path: ['lessonId'],
   })
+  .refine(
+    (v) =>
+      !!v.lessonId ||
+      (v.scriptureReferences.length <= 10 &&
+        v.scriptureReferences.every((r) => r.length <= 80)),
+    {
+      message: 'Up to 10 scripture references, each up to 80 characters',
+      path: ['scriptureReferences'],
+    },
+  )
   // A custom lesson names its scripture (v2's rule); a GCC lesson has its own.
   .refine(
     (v) =>

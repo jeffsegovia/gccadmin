@@ -27,6 +27,9 @@ const blank: PortalDiscipleInput = {
   churchStatus: 'NACS',
 }
 
+/** The fields that show their own error. */
+const SHOWN = new Set(['name', 'birthdate', 'contactNo', 'address'])
+
 /** A disciple added from someone's own page: v2's personal and church
  * fields; the network, handler and Growth Process are set for them. */
 export function PortalDiscipleForm({
@@ -48,8 +51,12 @@ export function PortalDiscipleForm({
         const parsed = portalDiscipleSchema.safeParse(v)
         if (!parsed.success) {
           const next: Record<string, string> = {}
-          for (const i of parsed.error.issues)
-            next[String(i.path[0])] ??= i.message
+          for (const i of parsed.error.issues) {
+            const field = String(i.path[0])
+            // A problem with no message by its field (a choice) shows
+            // above the buttons, so Add disciple never does nothing.
+            next[SHOWN.has(field) ? field : 'form'] ??= i.message
+          }
           setErrors(next)
           return
         }
@@ -99,7 +106,12 @@ export function PortalDiscipleForm({
             onChange={(e) => setV({ ...v, birthdate: e.target.value })}
           />
         </FormField>
-        <FormField label="Contact No." htmlFor="pd-phone" optional>
+        <FormField
+          label="Contact No."
+          htmlFor="pd-phone"
+          optional
+          error={errors.contactNo}
+        >
           <Input
             id="pd-phone"
             type="tel"

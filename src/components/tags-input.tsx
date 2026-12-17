@@ -1,6 +1,34 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from 'cn'
+
+/** Whether a finger or mouse button is down right now, anywhere. */
+let pressing = false
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => (pressing = true), true)
+  const up = () => (pressing = false)
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', up, true)
+}
+
+/** Runs `fn` once the press under way has turned into a click, just
+ * before the click reaches what was pressed, or soon after the press ends
+ * without one (a scroll). */
+function afterPress(fn: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const run = () => {
+    clearTimeout(timer)
+    window.removeEventListener('click', run, true)
+    window.removeEventListener('pointerup', later, true)
+    window.removeEventListener('pointercancel', run, true)
+    fn()
+  }
+  const later = () => (timer = setTimeout(run, 400))
+  window.addEventListener('click', run, true)
+  window.addEventListener('pointerup', later, true)
+  window.addEventListener('pointercancel', run, true)
+}
 
 /** Words typed one at a time (v2's tags input): type one, then Enter or a
  * comma; each shows as a tag that can be removed. Leaving the field keeps
@@ -21,11 +49,29 @@ export function TagsInput({
   invalid?: boolean
 }) {
   const [text, setText] = useState('')
-  const add = (raw: string) => {
-    const next = raw
+  // The latest text and props (or null once gone), for a tag added after
+  // a press (below), when this render's are out of date.
+  const latest = useRef<{
+    text: string
+    value: ReadonlyArray<string>
+    onChange: (value: Array<string>) => void
+  } | null>(null)
+  useEffect(() => {
+    latest.current = { text, value, onChange }
+  })
+  useEffect(
+    () => () => {
+      latest.current = null
+    },
+    [],
+  )
+  const tagsOf = (raw: string, have: ReadonlyArray<string>) =>
+    raw
       .split(',')
       .map((t) => t.trim())
-      .filter((t) => t && !value.includes(t))
+      .filter((t) => t && !have.includes(t))
+  const add = (raw: string) => {
+    const next = tagsOf(raw, value)
     if (next.length) onChange([...value, ...next])
     setText('')
   }
@@ -70,7 +116,24 @@ export function TagsInput({
             } else if (e.key === 'Backspace' && !text && value.length)
               onChange(value.slice(0, -1))
           }}
-          onBlur={() => text.trim() && add(text)}
+          onBlur={() => {
+            if (!text.trim()) return
+            if (!pressing) return add(text)
+            // Leaving the field by pressing a button (Next, Back) blurs it
+            // as the press starts, but the button only clicks as it ends.
+            // A tag added in between moves the buttons under the finger,
+            // and the click is lost: Next "can't be clicked". So the tag
+            // is added just before the click lands instead.
+            afterPress(() => {
+              const now = latest.current
+              if (!now?.text.trim()) return
+              const next = tagsOf(now.text, now.value)
+              flushSync(() => {
+                if (next.length) now.onChange([...now.value, ...next])
+                setText('')
+              })
+            })
+          }}
           className="h-7 min-w-32 flex-1 bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground md:text-sm"
         />
       </div>

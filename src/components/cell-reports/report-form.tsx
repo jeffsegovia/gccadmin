@@ -330,7 +330,13 @@ export function ReportForm({
         )
         if (step < LAST) {
           setErrors(here)
-          if (Object.keys(here).length === 0) go(step + 1)
+          const blocking = Object.keys(here)
+          if (blocking.length === 0) return go(step + 1)
+          // Never a silent Next: say what's wrong and show the step it's on
+          // (a restored draft can carry a problem from an earlier step).
+          const at = Math.min(...blocking.map((k) => STEP_OF[k] ?? LAST))
+          if (at < step) go(at)
+          toast.error(here[blocking[0]] ?? 'Check the form')
           return
         }
         if (!parsed.success) {
@@ -619,7 +625,10 @@ export function ReportForm({
                     />
                   </FormField>
                 </div>
-                <FormField label="Scripture references">
+                <FormField
+                  label="Scripture references"
+                  error={errors.scriptureReferences}
+                >
                   <p className="min-h-10 border bg-muted/40 px-3 py-2 text-sm break-words text-muted-foreground rounded-lg">
                     {lesson?.scriptureReferences?.length
                       ? lesson.scriptureReferences.join(', ')
@@ -669,12 +678,14 @@ export function ReportForm({
             htmlFor="r-worship"
             optional
             hint="Did you worship during the cell group? Type a song, then press Enter."
+            error={errors.worship}
           >
             <TagsInput
               id="r-worship"
               value={v.worship ?? []}
               onChange={(worship) => setV({ ...v, worship })}
               placeholder="e.g. One Way, Better Is One Day"
+              invalid={!!errors.worship}
             />
           </FormField>
           <FormField
@@ -682,12 +693,14 @@ export function ReportForm({
             htmlFor="r-work"
             optional
             hint="Any plans of the group? Type one, then press Enter."
+            error={errors.work}
           >
             <TagsInput
               id="r-work"
               value={v.work ?? []}
               onChange={(work) => setV({ ...v, work })}
               placeholder="e.g. 3x3 Prayer, Follow-up"
+              invalid={!!errors.work}
             />
           </FormField>
         </>

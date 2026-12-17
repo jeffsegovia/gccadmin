@@ -3,11 +3,13 @@ import {
   CalendarCheck,
   ClipboardList,
   HeartHandshake,
+  Lock,
   Plus,
   Sprout,
   UserPlus,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { cn } from 'cn'
 import { buttonVariants } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -22,6 +24,7 @@ import {
   ResponsiveDialogTitle,
 } from '@/components/responsive-dialog'
 import { Group, RowChevron, Tile, rowClass } from '@/components/ui/list'
+import { isLocked } from '@/lib/cell-reports/lock'
 
 type Action = {
   label: string
@@ -29,6 +32,8 @@ type Action = {
   icon: LucideIcon
   to: string
   search?: Record<string, string>
+  /** Whether it is locked right now: it shows a lock and can't be opened. */
+  locked?: () => boolean
 }
 
 /** Everything a leader adds from anywhere, most used first. */
@@ -38,6 +43,7 @@ export const QUICK_ADD: ReadonlyArray<Action> = [
     hint: 'Who came, and the lesson',
     icon: ClipboardList,
     to: '/reports/new',
+    locked: isLocked,
   },
   {
     label: 'Disciple',
@@ -83,28 +89,53 @@ export function QuickAddSheet({
           <ResponsiveDialogTitle>Add</ResponsiveDialogTitle>
         </ResponsiveDialogHeader>
         <Group>
-          {QUICK_ADD.map((a) => (
-            <Link
-              key={a.label}
-              to={a.to}
-              search={a.search}
-              onClick={() => onOpenChange(false)}
-              className={rowClass}
-            >
-              <Tile className="text-primary">
-                <a.icon />
-              </Tile>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">
-                  {a.label}
+          {QUICK_ADD.map((a) =>
+            a.locked?.() ? (
+              <div
+                key={a.label}
+                role="link"
+                aria-disabled="true"
+                className={cn(rowClass, 'opacity-50')}
+              >
+                <Tile>
+                  <a.icon />
+                </Tile>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">
+                    {a.label}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    Locked on Sundays
+                  </span>
                 </span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {a.hint}
+                <Lock
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+              </div>
+            ) : (
+              <Link
+                key={a.label}
+                to={a.to}
+                search={a.search}
+                onClick={() => onOpenChange(false)}
+                className={rowClass}
+              >
+                <Tile className="text-primary">
+                  <a.icon />
+                </Tile>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">
+                    {a.label}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {a.hint}
+                  </span>
                 </span>
-              </span>
-              <RowChevron />
-            </Link>
-          ))}
+                <RowChevron />
+              </Link>
+            ),
+          )}
         </Group>
       </ResponsiveDialogContent>
     </ResponsiveDialog>
@@ -129,14 +160,23 @@ export function QuickAddMenu() {
         }
       />
       <DropdownMenuContent align="start" className="w-56">
-        {QUICK_ADD.map((a) => (
-          <DropdownMenuItem
-            key={a.label}
-            render={<Link to={a.to} search={a.search} />}
-          >
-            <a.icon /> {a.label}
-          </DropdownMenuItem>
-        ))}
+        {QUICK_ADD.map((a) =>
+          a.locked?.() ? (
+            <DropdownMenuItem key={a.label} disabled>
+              <Lock /> {a.label}
+              <span className="ml-auto text-xs text-muted-foreground">
+                Sundays
+              </span>
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              key={a.label}
+              render={<Link to={a.to} search={a.search} />}
+            >
+              <a.icon /> {a.label}
+            </DropdownMenuItem>
+          ),
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

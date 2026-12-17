@@ -1,12 +1,6 @@
 import { useState } from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import {
-  CircleAlert,
-  ClipboardList,
-  FileDown,
-  Plus,
-  UsersRound,
-} from 'lucide-react'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { CircleAlert, ClipboardList, FileDown, UsersRound } from 'lucide-react'
 import { Empty, Page, Section } from '@/components/shell/page'
 import { RemindButton } from '@/components/remind-button'
 import { Pill } from '@/components/status-pill'
@@ -14,9 +8,10 @@ import { ReportsTabs } from '@/components/reports-tabs'
 import { FilterBar } from '@/components/filter-bar'
 import { ReportFiltersDialog } from '@/components/cell-reports/filters-dialog'
 import { ReportsTable } from '@/components/cell-reports/reports-table'
+import { NewReportButton } from '@/components/cell-reports/new-report-button'
 import { Pager } from '@/components/pager'
 import { ReportRow as ReportItem } from '@/components/cell-reports/report-row'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Group, StatStrip } from '@/components/ui/list'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
@@ -78,10 +73,10 @@ function ReportsPage() {
             <FileDown aria-hidden="true" />
             <span className="max-md:sr-only">View PDF</span>
           </Button>
-          <Link to="/reports/new" className={buttonVariants({ size: 'lg' })}>
-            <Plus aria-hidden="true" /> New
+          <NewReportButton size="lg">
+            New
             <span className="max-md:hidden">report</span>
-          </Link>
+          </NewReportButton>
         </>
       }
     >
@@ -205,9 +200,7 @@ function ReportsPage() {
               Show all reports
             </Button>
           ) : (
-            <Link to="/reports/new" className={buttonVariants()}>
-              <Plus aria-hidden="true" /> New report
-            </Link>
+            <NewReportButton>New report</NewReportButton>
           )}
         </Empty>
       ) : (

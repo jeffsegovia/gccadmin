@@ -31,6 +31,7 @@ import {
   monthStart,
   weekStart,
 } from '@/lib/dates'
+import { LOCKED_MESSAGE, isLocked } from '@/lib/cell-reports/lock'
 import { cellStatusAfter } from '@/lib/cell-reports/status'
 import { isSessionSeries } from '@/lib/soul-winning/lessons'
 import type {
@@ -388,7 +389,11 @@ function columns(input: Parsed, leaderId: string) {
   }
 }
 
+/** A new report, from the app or a disciple's portal. Both create
+ * through here, so the Sunday lock holds even for a page left open since
+ * Saturday or a request made without the buttons. */
 export async function insertReport(input: Parsed, leaderId: string) {
+  if (isLocked()) throw new Error(LOCKED_MESSAGE)
   return db.transaction(async (tx) => {
     const [made] = await tx
       .insert(cellReports)

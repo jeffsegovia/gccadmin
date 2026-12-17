@@ -17,6 +17,8 @@ export function RadioCards<T extends string>({
     label: string
     hint?: string
     icon: LucideIcon
+    /** Shown but can't be picked (dimmed, skipped by the arrow keys). */
+    disabled?: boolean
   }>
   label: string
   className?: string
@@ -40,7 +42,13 @@ export function RadioCards<T extends string>({
               : 0
         if (!step) return
         e.preventDefault()
-        const i = (index + step + options.length) % options.length
+        // The next card that can be picked, wrapping around.
+        const n = options.length
+        const i = Array.from(
+          { length: n },
+          (_, k) => (((index + step * (k + 1)) % n) + n) % n,
+        ).find((j) => !options[j].disabled)
+        if (i === undefined || i === index) return
         onChange(options[i].value)
         e.currentTarget
           .querySelectorAll<HTMLButtonElement>('button')
@@ -55,13 +63,14 @@ export function RadioCards<T extends string>({
             type="button"
             role="radio"
             aria-checked={on}
+            disabled={o.disabled}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cn(
-              'flex min-w-0 items-center gap-3 border p-3 text-left transition-colors sm:flex-col sm:items-start sm:gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg',
+              'flex min-w-0 items-center gap-3 border p-3 text-left transition-colors sm:flex-col sm:items-start sm:gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg disabled:opacity-50',
               on
                 ? 'border-primary bg-primary/10'
-                : 'border-border hover:bg-muted/50',
+                : 'border-border enabled:hover:bg-muted/50',
             )}
           >
             <span className="contents sm:flex sm:w-full sm:items-center sm:justify-between sm:gap-2">

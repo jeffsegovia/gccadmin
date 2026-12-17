@@ -33,6 +33,7 @@ import { MEMBER_TYPE } from '@/lib/labels'
 import { appConfig } from '@/config/site'
 import { dateTime, longDay, shortDate } from '@/lib/dates'
 import { messageOf } from '@/lib/errors'
+import { LOCKED_MESSAGE, isLocked } from '@/lib/cell-reports/lock'
 import {
   createPortalDisciple,
   createPortalReport,
@@ -106,6 +107,7 @@ function PortalPage() {
   const [kind, setKind] = useState<ReportKind | null>(null)
   const [adding, setAdding] = useState(false)
   const first = p.name.split(' ')[0]
+  const cellLocked = isLocked()
   const closeCreate = () => {
     setCreating(false)
     setKind(null)
@@ -269,12 +271,21 @@ function PortalPage() {
                 value={'' as ReportKind} // nothing chosen yet
                 onChange={setKind}
                 options={[
-                  {
-                    value: 'CELL',
-                    label: 'Cell Group',
-                    hint: 'Open Cell or Discipleship',
-                    icon: BookOpen,
-                  },
+                  // New cell reports are locked on Sundays (PH time).
+                  cellLocked
+                    ? {
+                        value: 'CELL',
+                        label: 'Cell Group',
+                        hint: 'Locked on Sundays',
+                        icon: Lock,
+                        disabled: true,
+                      }
+                    : {
+                        value: 'CELL',
+                        label: 'Cell Group',
+                        hint: 'Open Cell or Discipleship',
+                        icon: BookOpen,
+                      },
                   {
                     value: 'SOUL_WINNING',
                     label: 'Soul Winning',
@@ -291,7 +302,11 @@ function PortalPage() {
               />
             )}
             {kind === 'CELL' &&
-              (p.reportForm.canReport ? (
+              (cellLocked ? (
+                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                  {LOCKED_MESSAGE}
+                </p>
+              ) : p.reportForm.canReport ? (
                 <ReportForm
                   opts={{
                     lessons: p.reportForm.lessons,

@@ -1,7 +1,10 @@
 import { useState } from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Lock } from 'lucide-react'
 import { toast } from 'sonner'
-import { Page } from '@/components/shell/page'
+import { Empty, Page } from '@/components/shell/page'
+import { buttonVariants } from '@/components/ui/button'
+import { LOCKED_MESSAGE, isLocked } from '@/lib/cell-reports/lock'
 import { ReportForm } from '@/components/cell-reports/report-form'
 import {
   createReport,
@@ -18,6 +21,24 @@ function NewReportPage() {
   const initial = Route.useLoaderData()
   const navigate = useNavigate()
   const [opts, setOpts] = useState(initial)
+  // Opened from a reminder email or a saved link on a Sunday.
+  if (isLocked())
+    return (
+      <Page
+        title="New cell report"
+        back={{ to: '/reports', label: 'Cell reports' }}
+        className="max-w-3xl"
+      >
+        <Empty icon={Lock} title={LOCKED_MESSAGE}>
+          <Link
+            to="/reports"
+            className={buttonVariants({ variant: 'secondary' })}
+          >
+            Back to cell reports
+          </Link>
+        </Empty>
+      </Page>
+    )
   return (
     <Page
       title="New cell report"
